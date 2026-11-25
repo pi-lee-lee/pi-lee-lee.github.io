@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>부록 G · 캘리브레이션 스크립트</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-stage="ref-calib">
+<div class="layout">
+  <nav class="sidebar" aria-label="학습 단계"></nav>
+  <main>
+    <div class="topbar"></div>
+    <div class="content">
+
+      <p class="kicker">부록 G · 캘리브레이션 스크립트</p>
+      <h1>calibrate_camera.py — 체커보드 사진에서 camera_info.yaml 까지</h1>
+      <p class="lead"><code>scripts/calibrate_camera.py</code> 는 체커보드를 찍은 사진 여러 장을 읽는다. 그 사진으로 이 카메라가 3D 공간의 점을 몇 번째 픽셀에 찍는지 정하는 숫자(<code>K</code> · <code>D</code>)를 계산한다.
+      결과는 ROS 가 읽는 설정 파일 <code>camera_info.yaml</code> 로 저장한다(YAML = "이름: 값" 줄로 적는 텍스트 형식).
+      이 쪽은 OpenCV(영상 처리 함수 모음, 1절 표)와 영상 처리를 처음 보는 사람을 기준으로, 프로그램이 한 줄씩 무엇을 받아 무엇을 내는지를 그림으로 따라간다.
+      그림의 숫자는 모두 2026-11-23 에 녹화한 왼쪽 카메라 프레임 38장(내부 코너 9 × 6)으로 이 스크립트를 실제로 돌려 얻은 값이다.</p>
+
+      <div class="goal">
+        <span class="label">이 쪽을 읽고 나면</span>
+        <ul>
+          <li><code>--cols</code> · <code>--rows</code> · <code>--square</code> 세 인자가 무엇을 세는지, 어느 값이 결과에 영향을 주는지 말할 수 있다.</li>
+          <li>사진 한 장이 회색 배열 → 코너 54점 → 소수점 좌표로 바뀌는 과정과, 각 단계 배열의 모양(shape)을 안다.</li>
+          <li><code>calibrateCamera</code> 가 구하는 <code>K</code> · <code>D</code> · 자세와, RMS(Root Mean Square, 제곱평균제곱근) 재투영 오차가 무엇을 재는지 안다.</li>
+          <li>출력 화면과 <code>camera_info.yaml</code> 의 각 칸을 읽고 결과가 쓸 만한지 판정할 수 있다.</li>
+        </ul>
+      </div>
+
+      <div class="meta">
+        <div><span class="k">다루는 코드</span><code>scripts/calibrate_camera.py</code> (98줄). <a href="08-camera.html">08</a> §3-9 에 실린 코드와 같다. <a href="c-03-calibration.html">C3</a> 의 코드는 이전 판이라 창 크기를 자동으로 정하는 <code>subpix_window</code> 가 없다</div>
+        <div><span class="k">쓰는 곳</span><a href="08-camera.html">08</a> §3-9 8번(한 카메라), <a href="08s-stereo-calibration.html">08s</a> 3-5(좌우 카메라 각각)</div>
+        <div><span class="k">수행 환경</span><span class="tag mac">Mac</span> <code>pip install opencv-python numpy pyyaml</code> 뒤 <code>python3</code> 로 실행. Pi 나 ROS 가 필요 없다</div>
+      </div>
+
+      <h2>1. 개요 — 프로그램이 하는 일</h2>
+      <p>먼저 낱말 다섯 개를 정한다. 이 쪽 전체에서 이 뜻으로만 쓴다.</p>
+      <table class="compact fixed">
+        <colgroup><col class="w20"><col></colgroup>
+        <thead><tr><th>낱말</th><th>뜻</th></tr></thead>
+        <tbody>
+          <tr><td>OpenCV</td><td>영상 처리 함수 모음(Open Source Computer Vision Library). 파이썬에서는 <code>import cv2</code> 로 쓴다. 함수 이름이 <code>cv2.</code> 로 시작한다</td></tr>
+          <tr><td>numpy 배열</td><td>숫자를 격자 모양으로 담는 파이썬 자료형. 사진 · 좌표 목록이 모두 이것이다. <strong>모양(shape)</strong>은 각 방향의 칸 수다. 예: <code>(360, 640)</code> = 360행 × 640열</td></tr>
+          <tr><td>픽셀</td><td>사진을 이루는 칸 하나. 위치는 (u, v) = (왼쪽에서 몇 번째 열, 위에서 몇 번째 행)이고 0 부터 센다</td></tr>
+          <tr><td>내부 코너</td><td>체커보드에서 검은 칸 둘과 흰 칸 둘이 만나는 안쪽 점. 이 프로그램이 사진에서 찾는 대상이다</td></tr>
+          <tr><td>캘리브레이션</td><td>이 카메라 한 대의 고유한 숫자(초점거리 · 광축 위치 · 렌즈 왜곡)를 측정하는 일. 결과가 <code>K</code>(카메라 행렬)와 <code>D</code>(왜곡 계수)다</td></tr>
+        </tbody>
+      </table>
+      <p>프로그램은 크게 세 부분이다.</p>
+      <ul>
+        <li><strong>준비</strong> — 보드의 코너 54개가 보드 위에서 어디 있는지(3D 좌표) 표를 만든다.</li>
+        <li><strong>사진마다 반복</strong> — 사진에서 코너 54개를 찾아 픽셀 좌표(2D)를 얻고, 3D 표와 짝지어 쌓는다.</li>
+        <li><strong>계산과 저장</strong> — 쌓인 3D ↔ 2D 짝 전부를 가장 잘 설명하는 <code>K</code> · <code>D</code> 를 구해 YAML 파일로 쓴다.</li>
+      </ul>
+      <p><img src="image/ref-calib-flow.svg" alt="calibrate_camera.py 의 열 단계: objp 만들기, 사진마다 읽기 · 회색 변환 · 코너 찾기 · 창 크기 · 정밀화 · 쌓기, 장수 검사, calibrateCamera, YAML 저장. 단계마다 배열 모양과 실측 값" style="width:100%;height:auto"></p>
+      <p>이하 2절은 이 그림의 ① ~ ⑩ 을 차례로 하나씩 연다. 각 절의 코드는 <code>scripts/calibrate_camera.py</code> 에서 그 단계에 해당하는 줄만 옮긴 것이다.</p>
+
+      <h2>2. 원리 — 단계별로 따라가기</h2>
+
+      <h3>2-1. 입력: 명령 인자 세 개 (<code>--cols</code> · <code>--rows</code> · <code>--square</code>)</h3>
+      <pre><code class="lang-bash">python3 scripts/calibrate_camera.py --images 'calib_stereo_k/mono_left/*.jpg' \
+    --cols 9 --rows 6 --square 0.03738 --out camera_info.yaml</code></pre>
+      <table class="compact fixed">
+        <colgroup><col class="w16"><col class="w40"><col></colgroup>
+        <thead><tr><th>인자</th><th>뜻</th><th>틀리면</th></tr></thead>
+        <tbody>
+          <tr><td><code>--images</code></td><td>사진 파일 묶음. <code>*</code> 는 "아무 글자"라는 뜻이라 폴더의 jpg 전부다. 따옴표로 감싸야 셸이 미리 펼치지 않는다</td><td>파일이 없으면 <code>이미지가 없습니다</code> 를 출력하고 끝난다</td></tr>
+          <tr><td><code>--cols</code> · <code>--rows</code></td><td><strong>내부 코너</strong>의 가로 · 세로 개수. 칸 수가 아니다. 칸 10 × 7 보드는 9 × 6 이다</td><td>모든 사진에서 코너 찾기가 실패한다</td></tr>
+          <tr><td><code>--square</code></td><td>칸 한 변의 실제 길이 [m]</td><td><code>K</code> · <code>D</code> 는 바뀌지 않는다(2-6). 화면에 나오지 않는 자세 값만 비례해서 틀린다</td></tr>
+          <tr><td><code>--out</code></td><td>저장할 YAML 파일 경로</td><td>같은 이름의 파일이 있으면 덮어쓴다</td></tr>
+        </tbody>
+      </table>
+      <div class="callout warn"><span class="ct">사진 해상도</span>사진은 운용 해상도(640 × 360)와 같은 크기로 찍어야 한다. <code>K</code> 의 숫자는 픽셀 단위라 해상도가 두 배면 <code>fx</code> · <code>cx</code> 도 두 배가 된다. 이 스크립트는 사진마다 크기가 같은지 검사하지 않는다 — 마지막 사진의 크기를 전체 크기로 쓴다.</div>
+
+      <h3>2-2. ① 보드의 3D 좌표표 <code>objp</code></h3>
+      <pre><code class="lang-python">pattern = (args.cols, args.rows)                       # (9, 6)
+objp = np.zeros((args.cols * args.rows, 3), np.float32) # 54행 × 3열, 전부 0
+objp[:, :2] = np.mgrid[0:args.cols, 0:args.rows].T.reshape(-1, 2) * args.square</code></pre>
+      <p>보드 위에 좌표축을 하나 정한다. 0번 코너가 원점, 오른쪽이 X, 아래쪽이 Y, 보드 면에서 수직으로 뒤쪽이 Z 다. 보드는 평평하므로 54점 모두 Z = 0 이다.</p>
+      <ul>
+        <li><code>np.zeros((54, 3))</code> — 54행 3열(X, Y, Z)을 0 으로 채운 배열을 만든다.</li>
+        <li><code>np.mgrid[0:9, 0:6]</code> — 열 번호 0 ~ 8 과 행 번호 0 ~ 6 의 모든 조합을 만든다. <code>.T.reshape(-1, 2)</code> 는 그 조합을 (열, 행) 쌍 54줄로 늘어놓는다. 순서는 0 행의 0 ~ 8 열, 1 행의 0 ~ 8 열, … 이다.</li>
+        <li><code>* args.square</code> — 번호에 칸 길이를 곱해 미터로 바꾼다. <code>objp[:, :2] = …</code> 는 X · Y 두 열에만 넣고 Z 열은 0 으로 둔다.</li>
+      </ul>
+      <p><img src="image/ref-calib-board.svg" alt="칸 10 × 7 보드의 내부 코너 9 × 6 = 54개, objp 번호 0 ~ 53 과 좌표 (열 × s, 행 × s, 0)" style="width:100%;height:auto"></p>
+      <p>이 표는 모든 사진에 똑같이 쓰인다. 보드는 변하지 않고, 사진마다 바뀌는 것은 보드가 카메라 앞에 놓인 위치와 각도뿐이기 때문이다.
+      가로 · 세로 칸 수를 짝수 하나 · 홀수 하나로 고른 까닭은, 보드를 180° 돌린 모양이 원래 모양과 달라야 0번 코너가 늘 같은 모서리로 정해지기 때문이다(<a href="08s-stereo-calibration.html">08s</a>).</p>
+
+      <h3>2-3. ② ③ 사진 읽기와 회색 변환</h3>
+      <pre><code class="lang-python">img = cv2.imread(f)                            # 파일 → 배열 (360, 640, 3)
+gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)   # 색 3개 → 밝기 1개 (360, 640)
+size = gray.shape[::-1]                        # (360, 640) 를 뒤집어 (640, 360)</code></pre>
+      <p>컴퓨터 안의 사진은 숫자 격자다. 컬러 사진은 픽셀마다 숫자 셋(파랑 B · 초록 G · 빨강 R, 각 0 ~ 255)을 갖는다. OpenCV 는 RGB 가 아니라 <strong>BGR 순서</strong>로 읽는다.</p>
+      <p><img src="image/ref-calib-pixel.svg" alt="640 × 360 프레임에서 코너 하나 둘레의 10 × 10 픽셀을 확대한 회색 값 격자, BGR 에서 회색으로 바꾸는 식, shape 와 size 의 순서" style="width:100%;height:auto"></p>
+      <ul>
+        <li><strong>회색으로 바꾸는 까닭</strong> — 코너 찾기와 정밀화는 "밝기가 어디서 바뀌는가"만 본다. 체커보드는 검정 · 흰색뿐이라 색을 버려도 잃는 것이 없다.</li>
+        <li><strong>shape 와 size 의 순서</strong> — numpy 배열의 모양은 (행 수, 열 수) = (높이, 너비) 순서다. 뒤의 <code>calibrateCamera</code> 는 (너비, 높이)를 받는다. <code>[::-1]</code> 은 순서를 뒤집는 파이썬 문법이다.</li>
+      </ul>
+
+      <h3>2-4. ④ 코너 54개 찾기 — <code>cv2.findChessboardCorners</code></h3>
+      <pre><code class="lang-python">ok, corners = cv2.findChessboardCorners(gray, pattern, None)
+if not ok:
+    print(f'  코너 검출 실패: {f}')
+    continue                                   # 이 사진은 버리고 다음 사진으로</code></pre>
+      <p>이 함수는 회색 영상에서 검정 · 흰색 칸이 9 × 6 코너 격자를 이루는 곳을 찾는다. 돌려주는 값은 둘이다.</p>
+      <ul>
+        <li><code>ok</code> — 54개를 <strong>모두</strong> 찾았으면 <code>True</code>. 하나라도 못 찾으면 <code>False</code> 다.</li>
+        <li><code>corners</code> — 54점의 픽셀 좌표 (u, v). 모양은 <code>(54, 1, 2)</code> 다. 가운데 1 은 OpenCV 가 점 목록을 담을 때 쓰는 형식이라 의미 없는 칸이다.</li>
+      </ul>
+      <p><img src="image/ref-calib-detect.svg" alt="실제 프레임에서 찾은 54점을 행마다 다른 색으로 번호 순서대로 이은 그림, 0번 · 8번 · 9번 · 53번 좌표, 실패 조건" style="width:100%;height:auto"></p>
+      <p>중요한 점은 <strong>순서</strong>다. 찾은 점은 0 행 왼쪽부터 오른쪽으로, 다음 행으로 내려가며 번호가 붙는다. 이 순서가 <code>objp</code> 의 순서와 같아서, <code>corners[i]</code> 와 <code>objp[i]</code> 는 보드의 같은 코너다. 짝을 맞추는 별도 작업이 없다.</p>
+      <p>찾은 좌표에는 이미 소수점이 있다(예: 171.49). 그래도 다음 단계에서 한 번 더 다듬는다.</p>
+
+      <h3>2-5. ⑤ ⑥ 코너 위치 다듬기 — <code>subpix_window</code> · <code>cv2.cornerSubPix</code></h3>
+      <pre><code class="lang-python">def subpix_window(corners, pattern):
+    c = corners.reshape(pattern[1], pattern[0], 2)                        # (54,1,2) → (6, 9, 2) 격자
+    square_px = np.median(np.linalg.norm(np.diff(c, axis=1), axis=2))     # 옆 코너까지 거리의 중앙값
+    return int(max(2, min(11, square_px / 3)))                            # 그 1/3, 2 ~ 11 로 제한
+
+win = subpix_window(corners, pattern)
+corners = cv2.cornerSubPix(
+    gray, corners, (win, win), (-1, -1),
+    (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001))</code></pre>
+      <p><code>cornerSubPix</code> 는 각 코너 둘레의 작은 정사각형 영역(<strong>창</strong>) 안 픽셀만 보고 코너 위치를 고친다. <code>(win, win)</code> 은 창의 반지름이라 실제 창은 (2 × win + 1) 픽셀 정사각형이다.</p>
+      <p><img src="image/ref-calib-subpix.svg" alt="코너 하나 둘레 25 × 25 픽셀 실제 밝기, 경계 픽셀의 기울기 화살표와 코너까지 점선이 직각인 원리, 창이 옆 코너까지 덮을 때의 문제, 창 크기별 RMS 표" style="width:100%;height:auto"></p>
+      <ul>
+        <li><strong>원리</strong> — 칸 경계 위의 픽셀에서는 밝기가 경계에 직각 방향으로 가장 빨리 바뀐다(이 방향을 <strong>기울기</strong>라 한다). 진짜 코너 p 는 두 경계선이 만나는 점이므로, 경계 위의 픽셀 q 에서 p 로 가는 방향은 경계를 따라가고 기울기와 직각이 된다. 창 안의 모든 픽셀에 대해 이 직각 조건을 가장 잘 맞추는 p 를 계산하고, 새 p 를 중심으로 다시 계산한다.</li>
+        <li><strong>멈추는 조건</strong> — 마지막 인자 <code>(EPS + MAX_ITER, 30, 0.001)</code> 은 "30 회 반복했거나 p 가 한 번에 0.001 px 보다 적게 움직이면 멈춘다"는 뜻이다. <code>(-1, -1)</code> 은 창 한가운데를 계산에서 빼는 영역이 없다는 뜻이다.</li>
+        <li><strong>창 크기</strong> — 창이 옆 코너까지 덮으면 그 코너 둘레의 경계도 계산에 들어가 p 의 위치가 옆 코너 쪽으로 옮겨진다. 그래서 <code>subpix_window</code> 는 사진 속 칸 간격(픽셀)의 1/3 로 창 반지름을 정한다. 보드가 멀어 칸이 작은 사진에서는 창도 작아진다.</li>
+      </ul>
+      <p>그림 아래 표는 같은 38장을 정밀화 방법만 바꿔 계산한 결과다. 이 사진들에서는 코너 하나가 평균 0.04 px 쯤 움직였을 뿐이지만, 정밀화를 빼면 RMS 가 0.345 px, 창을 너무 크게(win 20) 잡으면 1.127 px 로 나빠진다.</p>
+
+      <h3>2-6. ⑦ ⑧ 짝 쌓기와 장수 검사</h3>
+      <pre><code class="lang-python">obj_points.append(objp)       # 3D 54점 (모든 사진에 같은 표)
+img_points.append(corners)    # 2D 54점 (이 사진에서 찾은 위치)
+...
+if len(obj_points) &lt; 10:
+    sys.exit(f'검출된 이미지가 {len(obj_points)}장 — 최소 10장, 권장 20장 이상')</code></pre>
+      <p>두 목록은 같은 길이로 늘어난다. 사진 i 의 3D 표가 <code>obj_points[i]</code>, 2D 위치가 <code>img_points[i]</code> 다. 코너 찾기에 실패한 사진은 어느 목록에도 들어가지 않는다.
+      10장보다 적으면 계산을 하지 않고 끝난다. 모르는 값(아래 2-7)이 사진 수에 따라 늘어나므로, 사진이 적으면 결과가 사진 몇 장의 우연에 좌우된다.</p>
+
+      <h3>2-7. ⑨ <code>cv2.calibrateCamera</code> — 무엇을 구하는가</h3>
+      <pre><code class="lang-python">rms, K, dist, _rvecs, _tvecs = cv2.calibrateCamera(obj_points, img_points, size, None, None)</code></pre>
+      <p>이 함수는 "보드 위 3D 점이 사진의 어느 픽셀에 찍히는가"를 계산하는 식을 정하고, 그 식의 숫자를 찾는다. 식은 두 부분이다.</p>
+      <p><img src="image/ref-calib-model.svg" alt="핀홀 모델 u = fx · X / Z + cx, K 행렬의 실측 값, 왜곡 계수 다섯 개로 휜 격자, 시야각 계산" style="width:100%;height:auto"></p>
+      <ul>
+        <li><strong>A · B — 핀홀 모델과 <code>K</code></strong>. 렌즈를 바늘구멍 하나로 보면 닮은 삼각형으로 u = fx · X / Z + cx 가 된다. <code>fx</code> · <code>fy</code> 는 초점거리를 픽셀 수로 나타낸 값, <code>cx</code> · <code>cy</code> 는 광축이 지나는 픽셀이다. 이 네 숫자를 3 × 3 행렬로 적은 것이 <code>K</code> 다.</li>
+        <li><strong>C — 왜곡 계수 <code>D</code></strong>. 실제 렌즈는 곧은 선을 영상 가장자리에서 조금 휘게 찍는다. 그 휨을 숫자 다섯 개(k1 · k2 · p1 · p2 · k3)로 나타낸다. 이 카메라는 구석에서 약 8 px 어긋난다.</li>
+        <li><strong>D — 시야각</strong>. 영상 폭의 절반(320 px)과 <code>fx</code> 로 2 × atan(320 / fx) = 68.2° 가 나온다. 스크립트 마지막 줄이 이 값을 출력한다.</li>
+      </ul>
+      <p><code>K</code> 와 <code>D</code> 만으로는 식이 완성되지 않는다. 사진마다 보드가 카메라 앞 어디에 어떤 각도로 있었는지(<strong>자세</strong>)도 알아야 3D 점 (X, Y, Z) 를 카메라 기준으로 바꿀 수 있다. 그래서 함수는 사진 38장의 자세도 함께 구한다.</p>
+      <p><img src="image/ref-calib-poses.svg" alt="위에서 본 카메라 시야와 사진 38장의 보드 위치, rvec · tvec 의 뜻, calibrateCamera 내부의 반복 계산 네 단계" style="width:100%;height:auto"></p>
+      <ul>
+        <li><code>rvecs</code> — 사진마다 보드의 회전(숫자 3개). <code>tvecs</code> — 사진마다 보드 0번 코너의 위치 [m]. 이 스크립트는 둘을 받기만 하고 쓰지 않는다(이름 앞의 <code>_</code> 는 "쓰지 않는 값"이라는 파이썬 관례다).</li>
+        <li><code>tvecs</code> 의 단위가 <code>--square</code> 의 단위다. <code>--square</code> 를 2배로 넣으면 보드가 2배 멀리 있는 것으로 계산될 뿐 찍히는 픽셀은 같다. 그래서 <code>K</code> · <code>D</code> 는 <code>--square</code> 와 무관하다.</li>
+        <li>계산 방법은 반복이다. 처음 값을 정하고 → 54점 × 38장을 사진에 투영하고 → 찾은 코너와의 거리를 재고 → 그 거리 제곱의 합이 줄도록 값을 고친다. 더 줄지 않으면 멈춘다. 모르는 값은 <code>K</code> 4개 + <code>D</code> 5개 + 사진마다 6개(회전 3 · 위치 3)다.</li>
+        <li><code>None, None</code> 은 <code>K</code> · <code>D</code> 의 처음 값을 주지 않는다는 뜻이다. 함수가 처음 값을 자동으로 정한다.</li>
+      </ul>
+
+      <h3>2-8. <code>rms</code> — 재투영 오차</h3>
+      <p>계산이 끝나면 구한 <code>K</code> · <code>D</code> · 자세로 <code>objp</code> 54점을 사진에 다시 찍어 본다(<strong>재투영</strong>). 그 점과 실제로 찾은 코너 사이의 거리를 전부 모아 RMS(제곱해 평균하고 제곱근을 취한 값)로 줄인 것이 첫 번째 반환값 <code>rms</code> 다. 단위는 픽셀이다.</p>
+      <p><img src="image/ref-calib-reproj.svg" alt="한 사진의 54점에서 찾은 코너와 재투영점의 차이를 150 배로 확대한 화살표, 사진 38장의 사진별 RMS 막대와 전체 RMS 0.221 · 기준 0.5" style="width:100%;height:auto"></p>
+      <ul>
+        <li>RMS 0.221 px = 구한 식으로 계산한 위치가 실제 사진 속 위치와 평균 0.2 px 쯤 다르다는 뜻이다. 스크립트는 0.5 px 이하를 좋음으로 본다.</li>
+        <li>사진별 막대에서 다른 사진보다 RMS 가 훨씬 큰 사진이 있으면, 그 사진의 코너가 흔들림 · 반사 때문에 틀린 위치로 찾아졌을 수 있다. 이 데이터의 가장 큰 값은 0.592 px 다.</li>
+        <li>RMS 는 <strong>찍은 범위 안에서</strong> 맞는 정도다. 이 녹화는 보드가 0.36 ~ 0.57 m 거리에 있었다. 화면 구석이나 먼 거리를 찍지 않았다면, 그 영역의 정확도는 RMS 가 알려 주지 않는다.</li>
+      </ul>
+
+      <h3>2-9. ⑩ <code>camera_info.yaml</code> 쓰기</h3>
+      <pre><code class="lang-python">fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
+info = {
+    'image_width': int(size[0]),
+    'image_height': int(size[1]),
+    'camera_name': args.name,
+    'camera_matrix': {'rows': 3, 'cols': 3, 'data': [float(v) for v in K.ravel()]},
+    'distortion_model': 'plumb_bob',                        # k1 k2 p1 p2 k3
+    'distortion_coefficients': {'rows': 1, 'cols': 5, 'data': [float(v) for v in dist.ravel()[:5]]},
+    'rectification_matrix': {'rows': 3, 'cols': 3,
+                             'data': [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]},   # 단안: 단위행렬
+    'projection_matrix': {'rows': 3, 'cols': 4,
+                          'data': [float(fx), 0.0, float(cx), 0.0,
+                                   0.0, float(fy), float(cy), 0.0,
+                                   0.0, 0.0, 1.0, 0.0]},
+}
+with open(args.out, 'w') as fp:
+    yaml.safe_dump(info, fp, sort_keys=False)</code></pre>
+      <p>칸 이름은 ROS 의 <code>sensor_msgs/CameraInfo</code> 메시지가 정한 이름 그대로다.
+      카메라 노드가 <code>camera_info_url</code> 로 이 파일을 읽어 <code>/stereo/left/camera_info</code> 토픽으로 낸다(<a href="08-camera.html">08</a> §3-9 9번).
+      <code>K.ravel()</code> 은 3 × 3 행렬을 9개 숫자 한 줄로 펴는 함수다. 행 순서로 편다.</p>
+      <table class="compact fixed">
+        <colgroup><col class="w25"><col class="w30"><col></colgroup>
+        <thead><tr><th>칸</th><th>이 실행의 값</th><th>뜻</th></tr></thead>
+        <tbody>
+          <tr><td><code>image_width</code> · <code>image_height</code></td><td>640 · 360</td><td>캘리브레이션한 해상도. 노드의 출력 해상도와 다르면 값이 맞지 않는다</td></tr>
+          <tr><td><code>camera_matrix</code></td><td>472.78, 0, 321.36, 0, 472.44, 181.35, 0, 0, 1</td><td><code>K</code> 를 행 순서로 편 9개. 1 · 3 · 5 · 6 번째가 <code>fx</code> · <code>cx</code> · <code>fy</code> · <code>cy</code></td></tr>
+          <tr><td><code>distortion_model</code></td><td><code>plumb_bob</code></td><td>왜곡 계수 다섯 개(k1 k2 p1 p2 k3)를 쓰는 모델의 ROS 이름</td></tr>
+          <tr><td><code>distortion_coefficients</code></td><td>0.0318, 0.1028, 0.0016, 0.0031, −0.3203</td><td><code>D</code></td></tr>
+          <tr><td><code>rectification_matrix</code></td><td>단위행렬 (1, 0, 0, 0, 1, 0, 0, 0, 1)</td><td>스테레오에서 두 카메라 영상을 나란히 맞추는 회전. 카메라 한 대에서는 "돌리지 않음"</td></tr>
+          <tr><td><code>projection_matrix</code></td><td><code>fx</code> 0 <code>cx</code> 0 / 0 <code>fy</code> <code>cy</code> 0 / 0 0 1 0</td><td><code>K</code> 오른쪽에 0 열을 붙인 3 × 4. 왜곡을 편 영상에서 쓰는 투영 행렬</td></tr>
+        </tbody>
+      </table>
+      <div class="callout note"><span class="ct">지금 config 의 파일과 다른 까닭</span>이 스크립트는 <code>rectification_matrix</code> 를 단위행렬, <code>projection_matrix</code> 를 <code>K</code> + 0 열로 쓴다. 저장소의 <code>ros2_ws/src/rpi5_bringup/config/camera_info.yaml</code> 은 그 뒤 <a href="08s-stereo-calibration.html">08s</a> 의 스테레오 계산이 이 두 칸을 덮어써서 단위행렬이 아니다. <code>K</code> · <code>D</code> 는 이 스크립트가 쓴 값 그대로다.
+      그러므로 08s 를 마친 뒤 이 스크립트를 같은 <code>--out</code> 으로 다시 돌리면 스테레오 결과가 지워진다.</div>
+
+      <h2>3. 실습 — 실행하고 출력 읽기</h2>
+      <h3>3-1. 실행</h3>
+      <p><span class="tag mac">Mac</span> 저장소 루트에서 실행한다. 이미 쓰고 있는 config 를 지우지 않도록 처음에는 <code>--out</code> 을 임시 파일로 준다.</p>
+      <pre><code class="lang-bash">cd ~/ros2_rpi5
+python3 scripts/calibrate_camera.py --images 'calib_stereo_k/mono_left/*.jpg' \
+    --cols 9 --rows 6 --square 0.03738 --out /tmp/camera_info_test.yaml</code></pre>
+      <p>폴더 이름은 08s 3-5 에서 고른 프레임 폴더다. 08 §3-9 만 했다면 <code>calib/picked/*.jpg</code> 와 그 보드의 코너 수를 넣는다.</p>
+
+      <h3>3-2. 화면 출력 읽기</h3>
+      <p>2026-11-23 왼쪽 카메라 38장으로 실행한 출력(가운데 줄 생략)이다. 이 실행은 녹화 두 번에서 고른 프레임을 폴더 하나(<code>calib_mono_combined/mono_left</code>)에 모아 넣었기 때문에 경로가 3-1 과 다르다. 출력의 모양은 같다.</p>
+      <pre><code class="lang-text">  OK: calib_mono_combined/mono_left/a_f_00256.jpg      ← ④ 성공한 사진마다 한 줄
+  OK: calib_mono_combined/mono_left/a_f_00594.jpg
+  ...
+  OK: calib_mono_combined/mono_left/b_f_01335.jpg
+
+사용한 이미지: 38장, RMS 재투영 오차: 0.221 px  (0.5 px 이하면 좋음)   ← ⑧ ⑨
+K =
+ [[472.77690347   0.         321.35581955]      ← fx  0  cx
+ [  0.         472.44456578 181.34945738]       ← 0  fy  cy
+ [  0.           0.           1.        ]]
+dist = [ 0.03183554  0.1027596   0.00160625  0.00305602 -0.32027035]   ← k1 k2 p1 p2 k3
+
+저장: /tmp/camera_info_test.yaml
+수평 시야각 ≈ 68.2 deg                                                   ← ⑩</code></pre>
+      <table class="compact fixed">
+        <colgroup><col class="w25"><col class="w30"><col></colgroup>
+        <thead><tr><th>볼 곳</th><th>정상 범위</th><th>벗어나면</th></tr></thead>
+        <tbody>
+          <tr><td><code>코너 검출 실패</code> 줄 수</td><td>전체의 일부</td><td>전부 실패면 <code>--cols</code> · <code>--rows</code> 를 먼저 의심한다(2-1)</td></tr>
+          <tr><td>사용한 이미지</td><td>20장 이상</td><td>10장 미만이면 계산하지 않고 끝난다</td></tr>
+          <tr><td>RMS</td><td>0.5 px 이하</td><td>흔들린 사진이 섞였거나, 사진 해상도 · 초점이 사진마다 다르다</td></tr>
+          <tr><td><code>fx</code> 와 <code>fy</code></td><td>서로 1 % 안</td><td>크게 다르면 보드 자세가 다양하지 않았을 수 있다 — 기울기 · 위치를 바꿔 다시 찍는다</td></tr>
+          <tr><td><code>cx</code> · <code>cy</code></td><td>320 · 180 근처(± 수십 px)</td><td>크게 벗어나면 보드가 화면 한쪽에만 있었을 수 있다 — 화면 구석까지 고르게 다시 찍는다</td></tr>
+          <tr><td>시야각</td><td>센서 모드 <code>2304:1296</code> 에서 약 66 ~ 68°</td><td>센서 모드가 다르면 시야각도 다르다(<a href="08-camera.html">08</a> §3-9 1번)</td></tr>
+        </tbody>
+      </table>
+
+      <h2>✅ 검증 체크포인트</h2>
+      <ul class="checklist">
+        <li>임시 <code>--out</code> 으로 스크립트를 실행해 RMS · <code>K</code> · 시야각이 출력되었다.</li>
+        <li>출력의 <code>fx</code> · <code>cx</code> 가 생성된 YAML 의 <code>camera_matrix</code> 1 · 3 번째 숫자와 같은 것을 확인했다.</li>
+        <li><code>--square</code> 만 바꿔 한 번 더 실행해 <code>K</code> · <code>dist</code> · RMS 가 그대로인 것을 확인했다.</li>
+        <li>3-2 표의 여섯 줄로 결과를 판정했다.</li>
+      </ul>
+
+      <h2>🤔 이해 확인</h2>
+      <details class="quiz"><summary>1. 칸이 가로 8개 · 세로 6개인 보드를 쓴다. <code>--cols</code> · <code>--rows</code> 에 무엇을 넣는가?</summary>
+        <div class="ans"><code>--cols 7 --rows 5</code>. 두 인자는 칸 수가 아니라 내부 코너 수이고, 내부 코너는 각 방향으로 칸 수보다 하나 적다(2-1, 2-2).</div></details>
+      <details class="quiz"><summary>2. <code>corners</code> 의 모양이 <code>(54, 1, 2)</code> 다. 54 · 1 · 2 는 각각 무엇인가?</summary>
+        <div class="ans">54 = 코너 수(9 × 6), 1 = OpenCV 가 점 목록을 담을 때 쓰는 형식상의 칸, 2 = 픽셀 좌표 (u, v) 두 값(2-4).</div></details>
+      <details class="quiz"><summary>3. <code>corners[i]</code> 와 <code>objp[i]</code> 를 짝짓는 코드가 따로 없다. 어떻게 짝이 맞는가?</summary>
+        <div class="ans"><code>findChessboardCorners</code> 가 점을 0 행 왼쪽부터 행 순서로 돌려주고, <code>objp</code> 도 같은 순서(번호 = 행 × 9 + 열)로 만들었기 때문이다. 같은 번호가 보드의 같은 코너다(2-2, 2-4).</div></details>
+      <details class="quiz"><summary>4. 보드가 멀어서 사진 속 칸 간격이 18 px 이다. <code>subpix_window</code> 는 win 을 얼마로 정하고, 실제 창은 몇 픽셀인가?</summary>
+        <div class="ans">18 / 3 = 6 이므로 win = 6, 창은 2 × 6 + 1 = 13 픽셀 정사각형이다. 2 ~ 11 범위 안이라 제한에 걸리지 않는다(2-5).</div></details>
+      <details class="quiz"><summary>5. <code>--square</code> 를 실제의 두 배로 잘못 넣었다. RMS 와 <code>K</code> 는 어떻게 되는가?</summary>
+        <div class="ans">둘 다 그대로다. 보드가 두 배 크고 두 배 멀리 있는 것으로 계산되어 같은 픽셀에 찍히므로, 바뀌는 것은 쓰지 않고 버리는 <code>tvecs</code> 뿐이다(2-7).</div></details>
+      <details class="quiz"><summary>6. 640 × 360 사진으로 구한 YAML 을 1280 × 720 으로 내보내는 노드에 쓰면 무엇이 틀리는가?</summary>
+        <div class="ans"><code>K</code> 의 숫자는 픽셀 단위라 해상도가 두 배면 <code>fx</code> · <code>fy</code> · <code>cx</code> · <code>cy</code> 도 두 배여야 한다. 640 × 360 기준 값을 그대로 쓰면 광축 위치와 방향 계산이 모두 틀린다(2-1, 2-7).</div></details>
+      <details class="quiz"><summary>7. 08s 를 끝낸 뒤 이 스크립트를 <code>--out ros2_ws/src/rpi5_bringup/config/camera_info.yaml</code> 로 다시 돌리면 무엇을 잃는가?</summary>
+        <div class="ans">08s 가 써 넣은 스테레오용 <code>rectification_matrix</code> · <code>projection_matrix</code> 다. 이 스크립트는 두 칸을 단위행렬과 <code>K</code> + 0 열로 덮어쓴다(2-9).</div></details>
+
+      <h2>관련 단계</h2>
+      <ul>
+        <li><a href="08-camera.html">08 · 카메라</a> §3-9 — 촬영 조건(1 ~ 3번) · 프레임 고르기(7번) · 이 스크립트 실행(8번) · YAML 로드(9번)</li>
+        <li><a href="08s-stereo-calibration.html">08s · 스테레오 캘리브레이션</a> — 좌우 카메라 각각 이 스크립트로 <code>K</code> · <code>D</code>, 그 뒤 두 카메라 사이 관계</li>
+        <li><a href="ref-opencv.html">부록 B · OpenCV 사용법</a> — 배열 · 색 공간 일반</li>
+      </ul>
+
+      <div class="pager"></div>
+    </div>
+  </main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

@@ -155,13 +155,13 @@
           <colgroup><col class="w40"><col class="w20"><col class="w40"></colgroup>
           <thead><tr><th>메시지</th><th>크기</th><th>기본 구획 512 KB (524,288 B) 에</th></tr></thead>
           <tbody>
-            <tr><td>640×480 RGB 영상 한 장 (08 단계의 카메라 영상)</td><td>921,600 B</td><td>들어가지 않는다 → UDP</td></tr>
+            <tr><td>640×360 RGB 영상 한 장 (08 단계의 카메라 영상)</td><td>691,200 B</td><td>들어가지 않는다 → UDP</td></tr>
             <tr><td>1280×720 RGB 영상 한 장</td><td>2,764,800 B</td><td>들어가지 않는다 → UDP</td></tr>
             <tr><td><code>/rosout</code> 로그, <code>camera_info</code> 같은 작은 메시지</td><td>수백 B ~ 수 KB</td><td>들어간다</td></tr>
           </tbody>
         </table></div>
         <p>이 프로젝트의 Pi 실측(<code>hardware/INVENTORY.md</code> 4절): 기본 설정에서는 카메라 영상을 받기만 하는 노드도 초당 30 장 중 20 ~ 22 장만 받았다(CPU 두 코어에 부하를 건 상태). 설정 파일을 적용한 뒤에는 CPU 네 코어에 부하를 걸어도 30.0 장을 받았고 <code>RcvbufErrors</code> 는 늘지 않았다.</p>
-        <p><strong>16 MB 의 근거</strong>: 구획에는 보낸 메시지 가운데 받는 쪽이 아직 다 읽지 않은 것이 남는다. 카메라 노드(<code>camera_ros</code>)의 발행 보관 깊이는 1 장이지만, 구독하는 노드가 여럿이고 각자 몇 장씩 쌓아 두면 그만큼 구획에 남는다. 16 MB 는 640×480 영상 약 17 장 분량이고, 위 실측에서 손실이 없었다. 1280×720 이면 약 5 장 분량이라 구독 노드가 늘면 모자랄 수 있다. 해상도를 올리면 수신 수와 <code>RcvbufErrors</code> 를 다시 확인하고, 모자라면 32 MB 로 올린다.</p>
+        <p><strong>16 MB 의 근거</strong>: 구획에는 보낸 메시지 가운데 받는 쪽이 아직 다 읽지 않은 것이 남는다. 카메라 노드(<code>camera_ros</code>)의 발행 보관 깊이는 1 장이지만, 구독하는 노드가 여럿이고 각자 몇 장씩 쌓아 두면 그만큼 구획에 남는다. 16 MB 는 640×360 영상 약 24 장 분량이다(위 실측은 640×480 — 약 17 장 분량 — 에서 손실이 없었다). 1280×720 이면 약 5 장 분량이라 구독 노드가 늘면 모자랄 수 있다. 해상도를 올리면 수신 수와 <code>RcvbufErrors</code> 를 다시 확인하고, 모자라면 32 MB 로 올린다.</p>
         <p><strong>메모리 비용</strong>: 구획 파일은 크기만큼 메모리를 실제로 차지한다. 16 MB × 노드 프로세스 수다. 노드 20 개면 약 320 MB 다.</p>
         <p><strong>적용 범위</strong>: compose 의 공통 블록(<code>x-ros-common</code>)에 있으므로 이 compose 로 띄우는 모든 컨테이너의 모든 노드에 적용된다. 카메라, Hailo, Foxglove 브리지 단계에서 따로 설정하지 않는다. 적용되지 않는 경우는 둘이다. compose 를 거치지 않고 띄운 ROS 프로세스, 그리고 <code>RMW_IMPLEMENTATION</code> 을 <code>rmw_cyclonedds_cpp</code> 로 바꾼 경우다(이 파일은 Fast DDS 전용이다).</p>
         <p><strong>UDP 버퍼 4 MB</strong>: Pi 안의 노드끼리는 공유 메모리로 전달되므로 UDP 를 쓰지 않는다. UDP 는 Pi 밖의 기기와 DDS 로 직접 통신할 때 쓰인다. 설정값은 호스트의 <code>net.core.rmem_max</code>(이 Pi 실측 4,194,304 B)를 넘을 수 없다.</p>
@@ -456,8 +456,8 @@ docker compose --profile robot up      # 로봇 본체 기동 (bringup 서비스
       <details class="quiz"><summary>7. 호스트를 <code>apt upgrade</code> 한 뒤 컨테이너에서 Hailo 가 "No Hailo device found" 를 낸다. ROS 코드는 안 건드렸다. 무엇을 보는가?</summary>
         <div class="ans">호스트의 <code>hailo_pci</code> 드라이버/HailoRT 가 업그레이드됐지만 컨테이너의 <code>libhailort</code> 는 그대로라 버전이 어긋난 것. 호스트와 컨테이너에서 각각 <code>hailortcli fw-control identify</code> 를 쳐 비교하고,
         다르면 컨테이너 쪽을 호스트 버전으로 맞춘다 — A: Dockerfile 의 <code>HAILORT_VERSION</code> 을 새 값으로 바꿔 재빌드, B: 컨테이너에서 같은 버전 .deb/.whl 설치. <code>/dev/hailo0</code> 이 보이는 것과 장치를 "인식"하는 것은 다른 문제다.</div></details>
-      <details class="quiz"><summary>8. compose 에 <code>ipc: host</code> 가 있는데도 640×480 카메라 영상이 초당 30 장 중 일부만 도착한다. <code>camera_info</code> 는 30 장 다 온다. 왜이고, 무엇을 확인하는가?</summary>
-        <div class="ans">영상 한 장(921,600 B)이 Fast DDS 의 기본 공유 메모리 구획(512 KB)보다 커서 UDP 로 갔고, 소켓 수신 버퍼(기본 212,992 B)에서 조각이 넘쳐 영상째 버려진 것이다. <code>camera_info</code> 는 작아서 구획에 들어가므로 영향이 없다.
+      <details class="quiz"><summary>8. compose 에 <code>ipc: host</code> 가 있는데도 640×360 카메라 영상이 초당 30 장 중 일부만 도착한다. <code>camera_info</code> 는 30 장 다 온다. 왜이고, 무엇을 확인하는가?</summary>
+        <div class="ans">영상 한 장(691,200 B)이 Fast DDS 의 기본 공유 메모리 구획(512 KB)보다 커서 UDP 로 갔고, 소켓 수신 버퍼(기본 212,992 B)에서 조각이 넘쳐 영상째 버려진 것이다. <code>camera_info</code> 는 작아서 구획에 들어가므로 영향이 없다.
         확인은 셋이다 — 컨테이너에서 <code>printenv | grep FASTRTPS</code> 로 설정 파일 경로가 잡혔는지, 호스트에서 <code>ls -l /dev/shm/fastrtps_*</code> 의 크기가 16802336 인지, <code>/proc/net/snmp</code> 의 <code>Udp</code> 줄 <code>RcvbufErrors</code> 가 영상을 받는 동안 늘어나는지. 이미 떠 있던 컨테이너는 compose 를 바꿔도 그대로이므로 다시 만들어야 적용된다.</div></details>
 
       <div class="pager"></div>

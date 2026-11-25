@@ -191,8 +191,8 @@ pip install netron &amp;&amp; netron yolov8n.onnx</code></pre>
       </table></div>
 
       <h3>4-2. 레터박스와 역변환</h3>
-      <pre class="diagram"><code>   원본 640×480 ──► 비율 유지 축소(r = min(640/640, 640/480) = 1.0 → 640×480) ──► 회색(114) 패딩으로 640×640
-                                                                           pad_x = (640−640)/2 = 0,  pad_y = (640−480)/2 = 80
+      <pre class="diagram"><code>   원본 640×360 ──► 비율 유지 축소(r = min(640/640, 640/360) = 1.0 → 640×360) ──► 회색(114) 패딩으로 640×640
+                                                                           pad_x = (640−640)/2 = 0,  pad_y = (640−360)/2 = 140
 
    r     = min(S / w0, S / h0)
    nw, nh = round(w0·r), round(h0·r)
@@ -202,11 +202,11 @@ pip install netron &amp;&amp; netron yolov8n.onnx</code></pre>
    x_orig = (x_lb − pad_x) / r          w_orig = w_lb / r
    y_orig = (y_lb − pad_y) / r          h_orig = h_lb / r</code></pre>
       <p>단순 <code>resize(640,640)</code> 로 찌그러뜨려도 동작은 하지만 물체의 종횡비가 바뀌어 정확도가 떨어진다. ultralytics 의 <code>predict</code> 는 레터박스를 쓰므로, "정답"과 같은 결과를 내려면 같은 전처리를 해야 한다.</p>
-      <div class="callout note"><span class="ct">손으로 한 번 계산해 보기 — 640×480 카메라, 사람 박스</span>
-        <p>r = min(640/640, 640/480) = 1.0, nw = 640, nh = 480, pad_x = 0, pad_y = 80.
-        모델이 (cx, cy, w, h) = (320, 300, 120, 360) 을 냈다고 하자. 원본 좌표는 cx = (320 − 0)/1.0 = 320, cy = (300 − 80)/1.0 = <strong>220</strong>, w = 120, h = 360 이다.
-        즉 <strong>y 만 80 픽셀 위로 옮긴다.</strong> 이 80 을 빼지 않으면 박스가 실제보다 아래에 그려진다. 10 단계의 방위각 계산은 u 만 쓰므로 영향이 없지만, 높이 기반 거리 근사는 틀린 값이 된다.
-        입력이 320×240 이면 r = 2.0 이 되어 r 로 나누는 단계가 결과를 바꾼다. 두 해상도로 모두 확인한다.</p>
+      <div class="callout note"><span class="ct">손으로 한 번 계산해 보기 — 640×360 카메라, 사람 박스</span>
+        <p>r = min(640/640, 640/360) = 1.0, nw = 640, nh = 360, pad_x = 0, pad_y = 140.
+        모델이 (cx, cy, w, h) = (320, 300, 120, 300) 을 냈다고 하자. 원본 좌표는 cx = (320 − 0)/1.0 = 320, cy = (300 − 140)/1.0 = <strong>160</strong>, w = 120, h = 300 이다.
+        즉 <strong>y 만 140 픽셀 위로 옮긴다.</strong> 이 140 을 빼지 않으면 박스가 실제보다 아래에 그려진다. 10 단계의 방위각 계산은 u 만 쓰므로 영향이 없지만, 높이 기반 거리 근사는 틀린 값이 된다.
+        입력이 320×180 이면 r = 2.0 이 되어 r 로 나누는 단계가 결과를 바꾼다. 두 해상도로 모두 확인한다.</p>
       </div>
 
       <h3>4-3. NMS (Non-Maximum Suppression)</h3>

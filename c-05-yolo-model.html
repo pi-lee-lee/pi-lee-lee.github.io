@@ -42,10 +42,10 @@ ONNX 로 내보내기 (opset 12)   ──── scp ────►       yolo_d
 <p>모델은 <code>yolov8n</code>(n = nano, 가장 작은 판)이다. COCO 데이터셋의 80 종류(person, bicycle, car, …, chair, couch, dog, cat …)로 학습되어 있다. 실내 주행에 필요한 사람 · 의자 · 반려동물은 들어 있다. Hailo 쪽(C7 · C8)도 같은 계열(yolov8)의 모델을 쓴다.</p>
 <h2 id="why">2. 원리 — C6 의 코드를 읽는 데 필요한 네 가지</h2>
 <h3 id="s2-1">2-1. 입력 — 레터박스</h3>
-<p>모델의 입력은 640 × 640 정사각형이고 카메라 영상은 640 × 480 이다. 세로를 늘려 맞추면 학습 때 보지 못한 찌그러진 물체가 되어 점수가 떨어진다. 비율을 유지한 채 넣고 남는 곳을 회색(114)으로 채우는 것이 레터박스다. 박스를 원본 좌표로 되돌릴 때 같은 숫자를 거꾸로 쓴다.</p>
-<pre class="diagram"><code>scale = min(S / w, S / h)           S = 640, 원본 640 × 480 → scale = 1.0
-new_w = w · scale,  new_h = h · scale                     → 640 × 480
-pad_x = (S − new_w) / 2,  pad_y = (S − new_h) / 2          → 0, 80
+<p>모델의 입력은 640 × 640 정사각형이고 카메라 영상은 640 × 360 이다. 세로를 늘려 맞추면 학습 때 보지 못한 찌그러진 물체가 되어 점수가 떨어진다. 비율을 유지한 채 넣고 남는 곳을 회색(114)으로 채우는 것이 레터박스다. 박스를 원본 좌표로 되돌릴 때 같은 숫자를 거꾸로 쓴다.</p>
+<pre class="diagram"><code>scale = min(S / w, S / h)           S = 640, 원본 640 × 360 → scale = 1.0
+new_w = w · scale,  new_h = h · scale                     → 640 × 360
+pad_x = (S − new_w) / 2,  pad_y = (S − new_h) / 2          → 0, 140
 
 원본 좌표 복원:  x_orig = (x_model − pad_x) / scale      y_orig = (y_model − pad_y) / scale
                  w_orig =  w_model / scale                h_orig =  h_model / scale</code></pre>
@@ -192,8 +192,8 @@ rsync -av pi5:~/ros2_rpi5/ros2_ws/src/rpi5_vision/ ~/ros2_rpi5/ros2_ws/src/rpi5_
 <p>이 쪽에서 설명한 내용만으로 답할 수 있다. 답을 펼치기 전에 먼저 말로 답해 본다.</p>
 <details class="quiz"><summary>1. 출력의 8400 은 어디서 나오는 숫자인가. 입력을 320 으로 바꾸면 몇이 되는가.</summary>
   <div class="ans"><p>640 입력을 8 · 16 · 32 픽셀 격자로 나눈 세 격자 80 × 80 + 40 × 40 + 20 × 20 = 8400 칸이다. 칸마다 후보 박스 하나를 낸다. 320 이면 40² + 20² + 10² = 2100 이다. 검출 수가 아니라 후보 수다.</p></div></details>
-<details class="quiz"><summary>2. 레터박스로 넣은 640 × 480 영상에서 모델이 (320, 300)에 박스 중심을 냈다. 원본 좌표는 어디인가.</summary>
-  <div class="ans"><p>scale = 1.0, pad_x = 0, pad_y = 80 이므로 x = 320, y = 300 − 80 = 220 이다. 폭과 높이는 scale 로만 나눈다.</p></div></details>
+<details class="quiz"><summary>2. 레터박스로 넣은 640 × 360 영상에서 모델이 (320, 300)에 박스 중심을 냈다. 원본 좌표는 어디인가.</summary>
+  <div class="ans"><p>scale = 1.0, pad_x = 0, pad_y = 140 이므로 x = 320, y = 300 − 140 = 160 이다. 폭과 높이는 scale 로만 나눈다.</p></div></details>
 <details class="quiz"><summary>3. NMS 를 생략하면 무엇이 보이는가. <code>nms_threshold</code> 를 0.9 로 올리면?</summary>
   <div class="ans"><p>한 사람 위에 이웃 칸들이 낸 박스 수십 개가 겹쳐 그려진다. 0.9 로 올리면 거의 완전히 겹치는 것만 지우므로 한 사람에 박스가 여러 개 남는다. 너무 낮추면 붙어 선 두 사람이 하나로 합쳐진다.</p></div></details>
 <h2 id="next">다음</h2>

@@ -87,7 +87,7 @@
                         ③ 스케줄러 우선순위를 검출에 준다 (§3-5)
   판정:   손잡이를 다 써도 f_det &lt; 10 fps  →  카메라 깊이를 운용에서 뺀다.  A(라이다 점) + B(지면 평면) 로 돌아가고,
           C 는 정지 상태의 보조 계측으로만 남긴다.  이 판정은 §3-7 의 실측 표로 내리고 INVENTORY 5절에 적는다.</code></pre>
-      <p>CPU 쪽 예산은 09·10 이 우선이다(SLAM, Nav2, 제어 루프). 이 단계가 CPU 에 더하는 계산은 스캔 투영(점 수백 개), 두 파라미터 최소제곱, 박스 안 중앙값, 트랙별 필터뿐이라 프레임당 밀리초 단위다. 깊이 지도 한 장(640×480 float)을 토픽으로 보내는 1.2 MB × 3 fps 가 가장 큰 비용이다. 그래서 깊이는 <em>같은 호스트 안</em>에서만 구독한다(공유 메모리 전송, 02 §2-3).</p>
+      <p>CPU 쪽 예산은 09·10 이 우선이다(SLAM, Nav2, 제어 루프). 이 단계가 CPU 에 더하는 계산은 스캔 투영(점 수백 개), 두 파라미터 최소제곱, 박스 안 중앙값, 트랙별 필터뿐이라 프레임당 밀리초 단위다. 깊이 지도 한 장(640×360 float)을 토픽으로 보내는 0.9 MB × 3 fps 가 가장 큰 비용이다. 그래서 깊이는 <em>같은 호스트 안</em>에서만 구독한다(공유 메모리 전송, 02 §2-3).</p>
 
       <h3>1-4. 벽은 어디에서 오는가 — 세 가지 역할</h3>
       <p>실내에서 <em>공간의 끝</em>(벽)은 이 단계의 요구 중 가장 중요한 것이다. 그런데 벽을 <strong>YOLO 객체로 판정하지 않는다.</strong> 이유는 셋이다.</p>
@@ -181,7 +181,7 @@
       <p>Ultralytics YOLO26 의 깊이 모델(<code>yolo26n-depth</code> 등)은 픽셀마다 미터를 내는 단안 깊이 추정기다. 구조가 이 단계에 꼭 맞다. <strong>헤드가 "장면의 모양"과 "절대 척도"를 분리</strong>해 두었다.
       네트워크는 상대 로그 깊이 x(u, v) 를 내고, 미터는 두 파라미터의 로그-아핀 변환 <code>d = exp(a·x + b)</code> 로 만든다. 공개 가중치에는 검증 데이터로 맞춘 (a, b) 가 들어 있고, <code>model.calibrate()</code> 는 정답 거리 약 100장으로 그 둘만 closed-form 으로 다시 맞춘다(학습 없음, 가중치 변경 없음).
       우리는 <em>그 보정을 라이다로, 매 프레임, 운행 중에</em> 한다.</p>
-<pre class="diagram"><code>  ① 깊이 노드 (§3-5):  카메라 프레임 → Hailo → 로그 깊이 x(u, v)  (원시 logit, 640×480 으로 리사이즈)     /stereo/left/depth_logit
+<pre class="diagram"><code>  ① 깊이 노드 (§3-5):  카메라 프레임 → Hailo → 로그 깊이 x(u, v)  (원시 logit, 640×360 으로 리사이즈)     /stereo/left/depth_logit
 
   ② 정답 쌍 만들기:  §2-3 에서 투영한 스캔 점 i 마다   ( x_i = x(u_i, v_i) ,  z_i = 그 점의 광학축 깊이 p_O.z )
                       ※ 거리 r_i 가 아니라 z_i 다 — 깊이 지도는 "광축을 따라 얼마나 먼가"이고, 화면 가장자리에서 r 과 z 는 다르다(수평 66° 의 끝에서 약 1.2배)
@@ -349,7 +349,7 @@ ros2 run tf2_ros tf2_echo base_footprint stereo_left_optical_link    # translati
 ros2 interface show vision_msgs/msg/Detection3D                 # results[], bbox(center: Pose, size: Vector3), id</code></pre>
       <p>깊이 모델(§3-4·§3-5)은 이 여섯 가지(마지막 <code>interface show</code> 줄은 확인이 아니라 필드 이름을 보는 참고다)가 통과한 뒤에 추가한다. 척도 기준(스캔 투영)이 먼저 있어야 깊이 지도를 검증할 수 있다.</p>
       <p>두 <code>tf2_echo</code> 줄 가운데 <code>base_footprint</code> 쪽이 방법 B 의 캘리브레이션 전부이고(피치는 §3-8), <code>laser_link</code> 쪽은 투영(A)과 척도 쌍(C)이 쓰는 두 센서 사이의 관계다. 값이 3-1-1 에서 잰 것과 다르면 xacro 로 옮긴 식(<code>cam_z</code> = h_cam − <code>wheel_radius</code> 등)부터 다시 본다. 지그 값을 INVENTORY 4절에 적는 일은 3-1-1 에서 끝났다.</p>
-      <p><strong><code>K</code> 가 운용 스트림의 것인가.</strong> 투영(§2-3)과 방법 B(§2-5)는 모두 <code>camera_info</code> 의 <code>K</code> 로 픽셀을 방향으로 바꾼다. <code>K</code> 는 08 §3-9 에서 촬영한 조건(해상도·센서 모드·초점)의 값이다. 운용 스트림의 센서 모드가 그때와 다르면 640×480 끼리여도 투영이 <em>체계적으로</em> 어긋나고, §3-3 의 표에서는 지그나 TF 가 틀린 것처럼 보인다. 1세대가 크롭 모드에서 실제로 겪은 일이다(08 §3-9 의 경고 상자). 08 의 체크포인트 "캘리브레이션 촬영과 운용 스트림의 조건이 같다"를 통과했는지 먼저 본다.</p>
+      <p><strong><code>K</code> 가 운용 스트림의 것인가.</strong> 투영(§2-3)과 방법 B(§2-5)는 모두 <code>camera_info</code> 의 <code>K</code> 로 픽셀을 방향으로 바꾼다. <code>K</code> 는 08 §3-9 에서 촬영한 조건(해상도·센서 모드·초점)의 값이다. 운용 스트림의 센서 모드가 그때와 다르면 640×360 끼리여도 투영이 <em>체계적으로</em> 어긋나고, §3-3 의 표에서는 지그나 TF 가 틀린 것처럼 보인다. 1세대가 크롭 모드에서 실제로 겪은 일이다(08 §3-9 의 경고 상자). 08 의 체크포인트 "캘리브레이션 촬영과 운용 스트림의 조건이 같다"를 통과했는지 먼저 본다.</p>
 
       <h3>3-2. <code>object_tracker.cpp</code> <span class="tag cpp">C++</span> <span class="tag cli">컨테이너</span> <span class="tag sim">SIM</span> <span class="tag bench">벤치</span></h3>
       <p><code>rpi5_vision/src/object_tracker.cpp</code>. 입력도 출력도 <code>Detection2DArray</code> 다. 새로 등장하는 것은 <em>프레임 사이에 유지되는 멤버 변수</em> <code>tracks_</code> 뿐이다.</p>
@@ -574,7 +574,7 @@ ros2 run rpi5_vision object_tracker</code></pre>
       <p><strong>먼저 가짜 검출로.</strong> 08a §3-7 의 <code>ros2 topic pub</code> 을 같은 박스로 계속 발행하면 로그의 <code>published</code> 가 세 번째 메시지부터 1 이 되고 <code>next_id</code> 는 2 에서 멈춘다. 같은 물체에 새 번호를 주지 않는다는 뜻이다. 그 다음 박스를 옮겨 본다:</p>
 <pre><code class="lang-bash"># 다른 터미널. 같은 박스를 5 Hz 로 — stamp 가 0 이라 dt=0, 예측은 꺼진 채 IoU 만으로 매칭된다
 ros2 topic pub -r 5 /detections vision_msgs/msg/Detection2DArray \
-  "{header: {frame_id: stereo_left_optical_link}, detections: [{bbox: {center: {position: {x: 320.0, y: 240.0}}, size_x: 100.0, size_y: 80.0}, results: [{hypothesis: {class_id: person, score: 0.9}}]}]}"
+  "{header: {frame_id: stereo_left_optical_link}, detections: [{bbox: {center: {position: {x: 320.0, y: 180.0}}, size_x: 100.0, size_y: 80.0}, results: [{hypothesis: {class_id: person, score: 0.9}}]}]}"
 ros2 topic echo /tracks --field detections[0].id      # "1" 이 계속 나와야 한다
 
 # Ctrl-C 후 x 를 360 으로 옮겨 다시 쏜다 (IoU = 60/140 ≈ 0.43 ≥ 0.3 → 같은 트랙)   → id 는 여전히 "1"
@@ -1680,7 +1680,7 @@ h, w = d.shape; print('center 5x5 median [m]:', np.median(d[h//2-2:h//2+3, w//2-
   검산: 거리 d 의 바닥 점이 찍힐 행  v(d) = cy + fy · tan( atan(h/d) − θ_p )   → 두 번째 거리에서 맞는지 본다</code></pre><pre><code class="lang-bash"># Pi 호스트: 지그를 지면 = 바닥으로 놓고(3-1-1), 벽 정면(직각)에서 약 1 m 에 두고. 라이다 정면 거리는 07 §3-10 의 노드로 읽는다
 #   라이다 0° 를 지그 정면에 맞췄으므로(3-1-1) 그 노드의 "정면"이 지그의 정면이다
 ros2 topic echo /scan_front_min --once                          # 컨테이너. 예: 1.03
-rpicam-still -n --width 640 --height 480 -o /tmp/wall_1m.jpg   # 08 §3-9 촬영 때와 같은 해상도·센서 모드·초점 — 그때 정한 옵션을 덧붙인다 (K 는 그 조건에 종속)
+rpicam-still -n --width 640 --height 360 -o /tmp/wall_1m.jpg   # 08 §3-9 촬영 때와 같은 해상도·센서 모드·초점 — 그때 정한 옵션을 덧붙인다 (K 는 그 조건에 종속)
 # Mac:
 scp pi5:/tmp/wall_1m.jpg ~/ros2_rpi5/calib/</code></pre>
       <p><strong>이 사진도 캘리브레이션과 같은 조건이어야 한다.</strong> 아래 스크립트는 사진의 높이가 <code>camera_info</code> 와 같은지만 확인한다(<code>image_height</code> 비교). 센서 모드나 초점이 08 §3-9 의 촬영 때와 다르면 해상도가 같아도 <code>fy</code>·<code>cy</code> 가 이 사진에 맞지 않고, 구한 피치가 그만큼 틀린다. 1세대가 크롭 모드에서 겪은 일이다(08 §3-9 의 경고 상자).

@@ -21,6 +21,7 @@
     { id: '06', file: '06-mcu-bridge.html', num: '06', title: 'MCU 브리지 (C++)', group: 'main' },
     { id: '07', file: '07-lidar.html', num: '07', title: 'LiDAR — /scan', group: 'main' },
     { id: '08', file: '08-camera.html', num: '08', title: '카메라 — libcamera', group: 'main' },
+    { id: '08s', file: '08s-stereo-calibration.html', num: '08s', title: '스테레오 바 캘리브레이션', group: 'main' },
     { id: '08a', file: '08a-opencv.html', num: '08a', title: 'OpenCV와 cv_bridge', group: 'main' },
     { id: '08b', file: '08b-yolo.html', num: '08b', title: 'YOLO 객체 검출', group: 'main' },
     { id: '08c', file: '08c-hailo.html', num: '08c', title: 'Hailo-8 가속 (C++)', group: 'main' },
@@ -97,7 +98,8 @@
     { id: 'ref-yolo', file: 'ref-yolo.html', num: 'C', title: 'YOLO 사용법', group: 'ref' },
     { id: 'ref-abbr', file: 'ref-abbr.html', num: 'D', title: '약어 모음 — 본편 · 펌웨어', group: 'ref' },
     { id: 'ref-abbr-lidar', file: 'ref-abbr-lidar.html', num: 'E', title: '약어 모음 — 라이다 L 쪽', group: 'ref' },
-    { id: 'ref-tf-topic', file: 'ref-tf-topic.html', num: 'F', title: '토픽과 TF', group: 'ref' }
+    { id: 'ref-tf-topic', file: 'ref-tf-topic.html', num: 'F', title: '토픽과 TF', group: 'ref' },
+    { id: 'ref-calib', file: 'ref-calib.html', num: 'G', title: '캘리브레이션 스크립트', group: 'ref' }
   ];
 
   // 그룹: 배열 순서 = 사이드바에 그리는 순서. 이전/다음은 그룹 경계를 넘지 않는다.

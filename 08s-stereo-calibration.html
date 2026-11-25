@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08s · 스테레오 바 캘리브레이션</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body data-stage="08s">
+<div class="layout">
+  <nav class="sidebar" aria-label="학습 단계"></nav>
+  <main>
+    <div class="topbar"></div>
+    <div class="content">
+
+      <p class="kicker">08s · 스테레오 바 캘리브레이션</p>
+      <h1>스테레오 바 캘리브레이션 — 두 카메라를 한 번에 녹화해 K · D · R · T 를 구한다</h1>
+      <p class="lead"><strong>이 로봇처럼 두 카메라가 바 하나에 고정돼 있고, 그 바를 통째로 섀시에 다는 경우의 캘리브레이션이다.</strong>
+      두 카메라를 동시에 한 번 녹화하고, 그 녹화 하나에서 세 가지를 구한다 — 왼쪽 카메라의 <code>K</code> · <code>D</code>, 오른쪽 카메라의 <code>K</code> · <code>D</code>, 두 카메라 사이의 <code>R</code> · <code>T</code>.
+      카메라를 한 대만 쓰는 경우의 절차는 <a href="08-camera.html">08</a> §3-9 에 그대로 있다. 이 쪽은 그 절의 1 ~ 3번(센서 모드 · 초점 · 실행 명령)과 4번의 모니터 체커보드 도구를 그대로 쓰고, 5번부터를 두 카메라용으로 바꾼다.</p>
+
+      <div class="goal">
+        <span class="label">이 쪽이 끝나면 보이는 것</span>
+        <p>이 쪽이 끝나면 다음 넷이 된다.</p>
+        <ul>
+          <li><code>/stereo/left/camera_info</code> 와 <code>/stereo/right/camera_info</code> 가 각 카메라의 <code>K</code> · <code>D</code> 와 정렬값 <code>R</code> · <code>P</code> 를 담아 발행된다.</li>
+          <li>두 카메라 사이 거리 |T| 가 자로 잰 렌즈 간격과 맞는다.</li>
+          <li>정렬한 좌우 영상에서 같은 점이 같은 행에 놓인다(행 오차 평균 0.5 px 미만).</li>
+          <li>바를 섀시에 단 뒤 <code>R</code> · <code>T</code> 를 다시 구하고, 그 뒤로는 보드 없이 아무 장면의 짧은 녹화로 확인하는 방법을 안다.</li>
+        </ul>
+      </div>
+
+      <div class="meta">
+        <div><span class="k">그래프에서의 위치</span><code>/stereo/left</code> · <code>/stereo/right</code> 카메라 노드 → <code>camera_info</code> 두 개 → 08d 와 스테레오 깊이 계산이 읽는다</div>
+        <div><span class="k">전제</span><a href="08-camera.html">08</a> §3-1 ~ 3-8(왼쪽 카메라 토픽), 08 §3-9 1 ~ 3번(센서 모드 <code>2304:1296</code> · <code>AfMode</code> 0 · <code>LensPosition</code> 1.0), 08 §3-9 7 · 8번의 스크립트 둘(<code>pick_calib_frames.py</code> · <code>calibrate_camera.py</code>)</div>
+        <div><span class="k">수행 환경</span><span class="tag bench">벤치</span> 녹화를 두 번 한다 — 녹화 1 은 바를 손에 들고 Mac 의 27인치 모니터 체커보드를, 녹화 2 는 바를 책상에 고정하고 휴대폰 체커보드를 움직인다. 섀시는 필요 없다 — 섀시에 단 뒤의 재캘리브레이션(3-9)만 <span class="tag asm">조립 후</span></div>
+        <div><span class="k">예상 소요</span>1 ~ 2시간</div>
+        <div><span class="k">언어</span><span class="tag cli">CLI</span> + <span class="tag py">Python</span> (녹화는 Pi 컨테이너, 계산은 Mac)</div>
+      </div>
+
+      <h2>1. 개요</h2>
+      <h3>1-1. 구하는 값과 이 쪽에서 구하지 않는 값</h3>
+      <div class="tbl"><table class="compact fixed"><colgroup><col class="w18"><col class="w36"><col class="w24"><col class="w22"></colgroup>
+        <thead><tr><th>값</th><th>뜻</th><th>저장하는 곳</th><th>바를 섀시에 달면</th></tr></thead>
+        <tbody>
+          <tr><td>왼쪽 <code>K</code> · <code>D</code></td><td>왼쪽 카메라의 초점거리 · 영상 중심 · 렌즈 왜곡</td><td><code>config/camera_info.yaml</code></td><td>바뀌지 않는다</td></tr>
+          <tr><td>오른쪽 <code>K</code> · <code>D</code></td><td>오른쪽 카메라의 같은 값</td><td><code>config/camera_info_right.yaml</code></td><td>바뀌지 않는다</td></tr>
+          <tr><td><code>R</code> · <code>T</code></td><td>왼쪽 카메라에서 본 오른쪽 카메라의 회전과 위치</td><td>두 파일의 <code>R</code> · <code>P</code> 로 바뀌어 들어간다(2-5)</td><td>바뀔 수 있다 — 렌즈 블록이 힘을 받으면 기운다(2-1). 섀시에 단 뒤 다시 구한다</td></tr>
+          <tr><td>바의 기울기 · 위치</td><td>로봇 몸통에 대해 바가 어디에, 어떤 각도로 달렸나</td><td>URDF <code>cam_x</code> · <code>cam_z</code> · <code>cam_pitch</code></td><td>바뀐다 — <a href="09a-assembly-gate.html">09a</a> 에서 잰다. 이 쪽에서 구하지 않는다</td></tr>
+        </tbody>
+      </table></div>
+      <p>왼쪽 카메라의 파일 이름은 08 §3-9 와 같은 <code>camera_info.yaml</code> 이다. 08 §3-10 의 런치파일이 이 이름을 읽으므로 고치지 않아도 된다. 08 §3-9 로 이미 만든 파일이 있으면 이 쪽의 결과로 덮어쓴다.</p>
+
+      <h3>1-2. 흐름</h3>
+      <ol>
+        <li>두 카메라 노드를 같은 조건으로, 촬영 시각을 맞춰(동기) 띄운다 — 3-1</li>
+        <li>두 번 녹화한다 — 녹화 1: 바를 손에 들고 모니터 보드(카메라별 <code>K</code> · <code>D</code> 용), 녹화 2: 바를 고정하고 휴대폰 보드(<code>R</code> · <code>T</code> 용) — 3-2 ~ 3-4</li>
+        <li>녹화 1 의 왼쪽 프레임으로 왼쪽 <code>K</code> · <code>D</code>, 오른쪽 프레임으로 오른쪽 <code>K</code> · <code>D</code> 를 구한다 — 3-5</li>
+        <li>녹화 2 에서 두 쪽 모두 멈춰 있던 짝을 골라 <code>R</code> · <code>T</code> 와 정렬값을 구한다 — 3-6 · 3-7</li>
+        <li>Pi 에 배포해 두 <code>camera_info</code> 를 확인하고, 섀시에 단 뒤에는 녹화 2 로 <code>R</code> · <code>T</code> 를 다시 구한다 — 3-8 · 3-9</li>
+      </ol>
+
+      <h2>2. 원리 — 왜</h2>
+      <h3>2-1. R · T 는 손대지 않은 상태에서만 유효하다</h3>
+      <p><code>R</code> · <code>T</code> 는 두 카메라 사이의 관계다. 바 전체가 기울거나 움직이는 것은 이 관계를 바꾸지 않는다 — 캘리브레이션은 프레임마다 보드에 대한 바의 자세를 따로 계산하고, 바 전체가 로봇에 대해 기운 것은 TF(<code>base_link</code> → 카메라)가 맡는다(1-1 표의 마지막 행). 바꾸는 것은 <strong>한 카메라만 다른 카메라에 대해 기우는 것</strong>이다.</p>
+      <p>이 로봇의 바로 잰 결과(2026-11-23, INVENTORY 4절)는 다음과 같다. 정렬한 뒤 같은 점이 좌우 영상에서 몇 행 어긋나는지로 쟀고, 1 px 는 약 0.12° 다.</p>
+      <div class="tbl"><table class="compact fixed"><colgroup><col class="w45"><col class="w20"><col class="w35"></colgroup>
+        <thead><tr><th>상태</th><th>행 어긋남</th><th>뜻</th></tr></thead>
+        <tbody>
+          <tr><td>바를 책상 위에 두고 손을 뗌, 60초</td><td>±0.2 px 안</td><td>가만히 두면 안정적이다</td></tr>
+          <tr><td>바를 손으로 쥐고 쥐는 힘 · 위치를 바꿈</td><td>약 1 ~ 1.5 px 변화</td><td>쥐는 힘에 조금 휜다</td></tr>
+          <tr><td>렌즈 블록을 손끝으로 누름</td><td>최대 약 4.6 px 변화, 놓으면 돌아옴</td><td>렌즈 · 센서 블록이 힘을 받으면 기운다</td></tr>
+          <tr><td>FPC 케이블을 바꿔 꽂은 직후</td><td>약 12 px, 1 시간 동안 약 2 px 로 줄어듦</td><td>크게 건드리면 돌아오는 데 오래 걸린다</td></tr>
+        </tbody>
+      </table></div>
+      <p>카메라 기판은 바에 고정돼 있었다. 기운 것은 기판 위의 렌즈 · 센서 블록으로 보인다(접착 패드로 붙어 있다 — 추정). 여기서 세 가지가 정해진다.</p>
+      <ul>
+        <li><strong>녹화할 때는 바를 고정하고 보드를 움직인다.</strong> 바를 손에 들면 녹화 중에 각도가 1 px 안팎으로 흔들린다.</li>
+        <li><strong>섀시에 단 뒤에는 <code>R</code> · <code>T</code> 를 다시 구한다(3-9).</strong> 장착하면서 케이블과 모듈을 만지므로 각도가 바뀐다고 보고 다시 구한다. <code>K</code> · <code>D</code> 는 렌즈 블록이 기울어도 바뀌지 않으므로 그대로 쓴다.</li>
+        <li><strong>그 뒤로는 보드 없이 확인한다(3-9).</strong> 정비하거나 케이블을 만진 뒤, 아무 장면이나 몇 초 녹화해 행 어긋남이 1 px 안인지 본다.</li>
+      </ul>
+
+      <h3>2-2. 왜 두 카메라의 촬영 시각을 맞추는가</h3>
+      <p><code>R</code> · <code>T</code> 는 "같은 순간의 같은 보드"를 두 카메라가 본 위치의 차이로 계산한다. 바를 손에 들고 있으면 바가 계속 조금씩 움직인다. 두 카메라가 서로 다른 순간에 찍으면, 그 사이 움직인 만큼이 카메라 사이의 차이로 잘못 계산된다.</p>
+      <p>동기를 끄면 두 카메라의 촬영 시각 차는 약 8 ~ 10 ms 였고, <code>camera_ros</code> 의 <code>SyncMode</code> 를 켜면 26 ~ 39 µs 였다(2026-11-12, <code>1536x864</code> 모드 실측, INVENTORY 4절). <code>SyncMode</code> 는 한쪽을 기준(Server, 값 1), 다른 쪽을 따르는 쪽(Client, 값 2)으로 둔다. 이 쪽의 녹화 스크립트는 촬영 시각 차가 2 ms 를 넘는 짝을 버리고, 끝날 때 시각 차의 중앙값과 최대값을 출력한다 — 이 값이 <code>2304:1296</code> 모드의 동기 측정값이 된다.</p>
+
+      <h3>2-3. 왜 체커보드를 내부 코너 9×6 으로 바꾸는가</h3>
+      <p>08 §3-9 의 보드는 내부 코너 8×6, 칸 9×7 이다. 칸 수가 가로 · 세로 모두 홀수이면 네 귀퉁이 칸이 모두 검은색이라, 보드를 180° 돌려도 모양이 같다. 이 경우 <code>findChessboardCorners</code> 가 코너에 번호를 매기는 순서가 왼쪽 영상과 오른쪽 영상에서 서로 반대가 될 수 있다. 한 대만 캘리브레이션할 때는 문제가 없지만, 스테레오에서는 왼쪽의 1번 코너와 오른쪽의 1번 코너가 다른 점이 되어 <code>R</code> · <code>T</code> 가 틀린다. 오류 메시지는 나오지 않는다.</p>
+      <p>칸 수를 한쪽은 짝수, 한쪽은 홀수로 하면(모니터 보드 내부 코너 9×6 = 칸 10×7, 휴대폰 보드 7×4 = 칸 8×5) 180° 돌린 모양이 달라져 번호 순서가 하나로 정해진다. 짝 고르기 스크립트(3-6)는 그래도 한 번 더 확인한다 — 첫 코너에서 마지막 코너로 가는 방향이 두 영상에서 반대인 짝은 버린다.</p>
+
+      <h3>2-4. 왜 카메라별 K · D 를 먼저 구하고 R · T 는 그다음에 구하는가</h3>
+      <p><code>cv2.stereoCalibrate</code> 는 두 카메라의 <code>K</code> · <code>D</code> 와 <code>R</code> · <code>T</code> 를 한꺼번에 구할 수도 있다. 그러나 미지수가 많으면 서로 보상하며 틀린 조합으로 수렴하기 쉽다. 그래서 각 카메라의 <code>K</code> · <code>D</code> 를 그 카메라의 프레임만으로 먼저 구하고, <code>stereoCalibrate</code> 에는 그 값을 고정(<code>CALIB_FIX_INTRINSIC</code>)한 채 <code>R</code> · <code>T</code> 만 구하게 한다.
+      카메라별 계산은 한쪽에서만 멈춰 있던 프레임도 쓸 수 있어 쓸 수 있는 프레임이 더 많다. <code>R</code> · <code>T</code> 계산은 두 쪽 모두에서 보드가 검출되고 두 쪽 모두 멈춰 있던 짝만 쓴다.</p>
+
+      <h3>2-5. 정렬(rectification)과 camera_info 의 R · P</h3>
+      <p>스테레오 거리 계산은 "같은 점이 왼쪽 영상과 오른쪽 영상의 <strong>같은 행</strong>에 있다"는 전제로 가로 방향의 차이(시차)만 찾는다. 실제 두 카메라는 조금씩 돌아가 있으므로, 두 영상을 각각 조금 회전시켜 이 전제가 성립하게 만든다. 이것이 정렬이다. <code>cv2.stereoRectify</code> 가 그 회전과 정렬된 영상의 투영 행렬을 계산한다.</p>
+      <p>ROS 의 <code>camera_info</code> 는 이 값을 담는 칸을 이미 갖고 있다.</p>
+      <div class="tbl"><table class="compact fixed"><colgroup><col class="w15"><col class="w45"><col class="w40"></colgroup>
+        <thead><tr><th>칸</th><th>뜻</th><th>읽는 쪽</th></tr></thead>
+        <tbody>
+          <tr><td><code>k</code> · <code>d</code></td><td>정렬 전 원본 영상(<code>image_raw</code>)의 초점거리 · 중심 · 왜곡</td><td>08d 의 방위각 계산 등 원본 영상을 쓰는 노드. 이 쪽은 이 값을 바꾸지 않는다</td></tr>
+          <tr><td><code>r</code></td><td>정렬 회전. 한 대만 쓸 때는 단위행렬이다</td><td>정렬된 영상을 만드는 노드</td></tr>
+          <tr><td><code>p</code></td><td>정렬된 영상의 투영 행렬. 오른쪽의 <code>p[3]</code>(1행 4열)은 −fx′ × 기준선 [m] 이다</td><td>스테레오 깊이 계산. <code>p[3]</code> 로 시차를 거리로 바꾼다</td></tr>
+        </tbody>
+      </table></div>
+      <p>08d 의 노드는 <code>k</code> 만 읽으므로(<code>info.k[0]</code> · <code>k[2]</code> 등) 이 쪽에서 <code>r</code> · <code>p</code> 를 채워도 영향이 없다.</p>
+
+      <h3>2-6. 한 칸의 길이가 이번에는 결과를 바꾼다</h3>
+      <p>08 §3-9 에서는 한 칸의 길이(<code>--square</code>)가 <code>K</code> · <code>D</code> 에 영향이 없었다. <code>T</code> 는 다르다 — 보드 좌표의 단위가 그대로 <code>T</code> 의 단위가 되므로, <code>--square</code> 가 1 % 틀리면 |T| 와 그로 계산하는 모든 거리가 1 % 틀린다. 그래서 한 칸 길이는 자로 10칸 폭을 재서 구한다(3-2). 이 값이 맞는지는 3-7 에서 |T| 를 자로 잰 렌즈 간격과 비교해 확인한다.</p>
+
+      <h2>3. 실습</h2>
+      <h3>3-1. 두 카메라 노드를 같은 조건 · 동기로 띄운다 <span class="tag cli">컨테이너</span> <span class="tag bench">벤치</span></h3>
+      <p>터미널 둘에서 하나씩 띄운다. 센서 모드 · 초점은 08 §3-9 3번과 같고, 다른 것은 카메라 번호 · 노드 이름 · 프레임 이름 · <code>SyncMode</code> 다.</p>
+      <pre><code class="lang-bash"># terminal 1 — left (CAM0), sync server
+ros2 run camera_ros camera_node --ros-args -r __ns:=/stereo -r __node:=left \
+  -p camera:=0 -p width:=640 -p height:=360 -p format:=RGB888 -p frame_id:=stereo_left_optical_link \
+  -p sensor_mode:=2304:1296 -p AfMode:=0 -p LensPosition:=1.0 -p SyncMode:=1
+
+# terminal 2 — right (CAM1), sync client
+ros2 run camera_ros camera_node --ros-args -r __ns:=/stereo -r __node:=right \
+  -p camera:=1 -p width:=640 -p height:=360 -p format:=RGB888 -p frame_id:=stereo_right_optical_link \
+  -p sensor_mode:=2304:1296 -p AfMode:=0 -p LensPosition:=1.0 -p SyncMode:=2</code></pre>
+      <p>두 노드의 로그에 각각 <code>Selected sensor format: 2304x1296-SBGGR10_1X10/RAW</code> 가 나와야 한다. 동기가 잡혔는지는 진단 토픽으로 본다.</p>
+      <pre><code class="lang-bash"># terminal 3
+ros2 topic echo /diagnostics | grep -A1 -i syncready     # value: 'true' 가 두 노드 모두에서 나와야 한다 (Ctrl-C)
+ros2 topic hz /stereo/left/image_raw      # 약 30 Hz (Ctrl-C)
+ros2 topic hz /stereo/right/image_raw     # 약 30 Hz</code></pre>
+
+      <h3>3-2. 체커보드 두 개를 준비한다 <span class="tag mac">Mac</span></h3>
+      <p>녹화마다 보드가 다르다. 보드가 맡는 일이 다르기 때문이다.</p>
+      <div class="tbl"><table class="compact fixed"><colgroup><col class="w14"><col class="w28"><col class="w28"><col class="w30"></colgroup>
+        <thead><tr><th>녹화</th><th>보드</th><th>바</th><th>구하는 값과 이유</th></tr></thead>
+        <tbody>
+          <tr><td>녹화 1</td><td>27인치 모니터, 내부 코너 9 × 6</td><td>손에 든다</td><td>카메라별 <code>K</code> · <code>D</code>. 보드가 영상의 가장자리까지 덮어야 왜곡과 초점거리가 갈린다. <code>K</code> · <code>D</code> 는 렌즈 블록이 기울어도 바뀌지 않으므로 손에 들어도 된다(2-1)</td></tr>
+          <tr><td>녹화 2</td><td>휴대폰 화면, 내부 코너 7 × 4</td><td>책상에 고정</td><td><code>R</code> · <code>T</code>. 바에 손이 닿으면 두 카메라 사이 각도가 바뀌므로 바는 두고 보드를 움직인다(2-1)</td></tr>
+        </tbody>
+      </table></div>
+      <p>휴대폰 보드로는 <code>K</code> · <code>D</code> 를 구하지 못한다. 보드가 작아 영상의 가운데만 덮기 때문이다 — 2026-11-23 휴대폰 녹화만으로 계산하면 fx 가 723 · 583 으로, 모니터 녹화의 472 와 전혀 달랐다. 거꾸로 모니터는 움직일 수 없어 바를 고정한 녹화 2 에 쓸 수 없다.</p>
+
+      <p><strong>녹화 1 — 모니터 보드</strong></p>
+      <pre><code class="lang-bash">cd ~/ros2_rpi5
+open "scripts/calib_checkerboard.html?pitch=0.31146&amp;cols=9&amp;rows=6"</code></pre>
+      <p>창을 27인치 모니터로 옮기고 확대 100% 에서 <code>F</code> 로 전체 화면을 켠다. <strong>전체 화면인 상태에서</strong> <code>I</code> 키로 안내 상자를 띄워 한 칸의 픽셀 수와 mm 를 읽는다 — 전체 화면이면 120 px = 37.375 mm 다. 창 상태로 두면 탭 · 주소창만큼 화면이 낮아져 110 px = 34.26 mm 로 그려진다(2026-11-23 실측). 읽은 값은 자로 몇 칸 폭을 재서 확인한다.</p>
+
+      <p><strong>녹화 2 — 휴대폰 보드</strong> (iPhone 13 Pro Max 기준. 다른 기종은 주소에 <code>?ppi=</code> 를 준다)</p>
+      <pre><code class="lang-bash"># Mac — serve the page on the local network (the phone must be on the same Wi-Fi)
+cd ~/ros2_rpi5/scripts &amp;&amp; python3 -m http.server 8000
+ipconfig getifaddr en0          # the Mac's address, e.g. 192.168.0.29</code></pre>
+      <ol>
+        <li>휴대폰 Safari 에서 <code>http://&lt;Mac 주소&gt;:8000/calib_checkerboard_phone.html</code> 을 연다. 고친 뒤 다시 열 때는 끝에 <code>?v=2</code> 처럼 붙여 Safari 가 옛 파일을 쓰지 않게 한다.</li>
+        <li>휴대폰을 가로로 돌리고, 밝기를 최대로, 자동 잠금을 끈다. 화면을 한 번 누르면 안내 상자가 사라진다.</li>
+        <li>칸이 정사각형인지 본다. 안내 상자에 한 칸의 픽셀 수와 계산한 mm 가 나온다 — Safari 주소창이 보이는 상태와 "홈 화면에 추가"로 연 전체 화면은 칸 크기가 다르다. <strong>녹화할 상태 그대로 자로 8칸 전체 폭을 재서 8 로 나눈 값</strong>을 3-7 의 <code>--square</code> 에 넣는다(2026-11-23: Safari 상태 7.88 mm).</li>
+      </ol>
+      <p>휴대폰 보드는 작아서 카메라에서 약 <strong>0.2 ~ 0.4 m</strong> 안에서 움직여야 영상 속 칸이 14 px 이상이 된다. 초점(1 m 고정)이 선명한 범위보다 가까워 코너가 조금 흐리지만, 2026-11-23 녹화에서 stereo RMS 0.348 px 로 기준 안이었다. 이 크기의 칸에서는 코너를 다듬는 창이 칸보다 크면 위치가 틀어지므로, 계산 스크립트는 창을 영상 속 칸 크기의 약 1/3 로 자동으로 정한다.</p>
+
+      <h3>3-3. 두 번 녹화한다 <span class="tag cli">컨테이너</span> <span class="tag bench">벤치</span></h3>
+      <p>두 녹화 모두 08 §3-9 5번과 같은 요령으로 움직인다 — 천천히 움직이고 자세마다 1 ~ 2초 멈춘다, 보드를 화면 곳곳(구석 · 가장자리)에 둔다, 좌우 · 위아래로 30 ~ 45° 기울인다, 거리를 바꾼다. 녹화를 시작하기 전에 보드를 화면에 먼저 넣어 둔다.</p>
+      <ul>
+        <li><strong>녹화 1(모니터, 바를 손에 든다)</strong> — 모니터 앞에서 바를 움직인다. 보드가 각 카메라 화면의 구석과 가장자리까지 가도록 한다. 거리는 보드가 화면의 1/3 ~ 거의 전체를 채우는 범위.</li>
+        <li><strong>녹화 2(휴대폰, 바를 고정한다)</strong> — 바를 책상 위에 테이프나 클램프로 고정하고, 녹화가 끝날 때까지 바와 케이블에 손대지 않는다. 휴대폰을 0.2 ~ 0.4 m 에서 움직인다. <strong>보드가 두 카메라 모두에 통째로 들어와야 한다</strong> — 두 카메라는 바의 간격만큼 떨어져 있어, 한쪽 화면의 가장자리에 걸친 보드는 다른 쪽 화면에서 잘리고 그 짝은 3-6 에서 빠진다.</li>
+      </ul>
+      <p>아래 스크립트를 <code>ros2_ws/record_stereo_frames.py</code> 로 저장해 실행한다. 두 노드는 3-1 대로 떠 있어야 한다.</p>
+      <pre><code class="lang-python">#!/usr/bin/env python3
+"""record_stereo_frames.py — record left/right frame pairs from the two synced camera nodes (08s §3-4).
+
+In the container, while both camera nodes are running:   python3 /ros2_ws/record_stereo_frames.py
+  Pairs are matched by header.stamp. A pair is written only when |t_left - t_right| &lt;= MAX_DT_S,
+  under the same index in left/ and right/. The stamp difference is printed at the end:
+  that is the left/right capture-time difference for this sensor mode.
+"""
+import os
+import statistics
+
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import CompressedImage
+
+OUT_DIR = '/ros2_ws/calib_stereo'
+DURATION_S = 60.0
+MAX_DT_S = 0.002          # 2 ms; with SyncMode on, the measured difference is tens of microseconds
+
+
+def stamp_s(msg):
+    return msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+
+
+class StereoRecorder(Node):
+    def __init__(self):
+        super().__init__('stereo_recorder')
+        for side in ('left', 'right'):
+            os.makedirs(os.path.join(OUT_DIR, side), exist_ok=True)
+        self.last = {'left': None, 'right': None}   # newest unmatched message per side
+        self.count = 0
+        self.unmatched = 0
+        self.dts = []
+        self.start = None
+        self.done = False
+        for side in ('left', 'right'):
+            self.create_subscription(
+                CompressedImage, f'/stereo/{side}/image_raw/compressed',
+                lambda msg, s=side: self.on_image(s, msg), qos_profile_sensor_data)
+        self.get_logger().info(f'recording {DURATION_S:.0f} s from the first pair')
+
+    def on_image(self, side, msg):
+        if self.done:
+            return
+        other = 'right' if side == 'left' else 'left'
+        peer = self.last[other]
+        if peer is not None:
+            dt = stamp_s(msg) - stamp_s(peer)
+            if abs(dt) &lt;= MAX_DT_S:
+                left, right = (msg, peer) if side == 'left' else (peer, msg)
+                self.write_pair(left, right, abs(dt))
+                self.last[other] = None
+                return
+            if dt &gt; MAX_DT_S:              # peer is older than this frame: it will never be matched
+                self.unmatched += 1
+                self.last[other] = None
+        if self.last[side] is not None:    # replaced before it found a partner
+            self.unmatched += 1
+        self.last[side] = msg
+
+    def write_pair(self, left, right, dt):
+        now = self.get_clock().now()
+        if self.start is None:
+            self.start = now
+        if (now - self.start).nanoseconds * 1e-9 &gt;= DURATION_S:
+            self.done = True
+            self.report()
+            return
+        for side, msg in (('left', left), ('right', right)):
+            path = os.path.join(OUT_DIR, side, f'f_{self.count:05d}.jpg')
+            with open(path, 'wb') as fp:
+                fp.write(bytes(msg.data))
+        self.dts.append(dt)
+        self.count += 1
+        if self.count % 150 == 0:          # every 5 s at 30 fps
+            self.get_logger().info(f'{self.count} pairs')
+
+    def report(self):
+        if not self.dts:
+            self.get_logger().error('no pairs — is SyncMode on and are both nodes running?')
+            return
+        us = [d * 1e6 for d in self.dts]
+        self.get_logger().info(
+            f'done: {self.count} pairs, unmatched {self.unmatched}, '
+            f'|dt| median {statistics.median(us):.0f} us, max {max(us):.0f} us')
+
+
+def main():
+    rclpy.init()
+    node = StereoRecorder()
+    try:
+        while rclpy.ok() and not node.done:   # stop by itself when the recording is done
+            rclpy.spin_once(node, timeout_sec=0.1)
+    except KeyboardInterrupt:                 # Ctrl-C before the end: files written so far are kept
+        node.get_logger().info(f'stopped early: {node.count} pairs written')
+    node.destroy_node()
+    rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()</code></pre>
+      <pre><code class="lang-bash"># recording 1 (monitor, bar in hand)
+rm -rf /ros2_ws/calib_stereo /ros2_ws/calib_stereo_k
+python3 /ros2_ws/record_stereo_frames.py
+mv /ros2_ws/calib_stereo /ros2_ws/calib_stereo_k      # keep it under another name
+
+# recording 2 (phone, bar fixed)
+python3 /ros2_ws/record_stereo_frames.py
+#   ... done: ____ pairs, unmatched ____, |dt| median ____ us, max ____ us   (then it exits by itself)</code></pre>
+      <p>짝 수가 약 1800(30 fps × 60 s)에 가까워야 한다. <code>unmatched</code> 가 짝 수에 견줄 만큼 크면 동기가 잡히지 않은 것이다 — 3-1 의 <code>SyncReady</code> 를 다시 본다. 마지막 줄의 중앙값 · 최대값은 INVENTORY 4절 "두 카메라 촬영 시각 차" 행의 <code>2304:1296</code> 재측정 칸에 적는다.</p>
+
+      <h3>3-4. Mac 으로 복사한다 <span class="tag mac">Mac</span></h3>
+      <p>녹화 하나가 약 3600장이다. <code>scp</code> 는 파일마다 왕복해서 느리므로(2026-11-23 Wi-Fi 에서 10분에 약 900장), <code>scripts/fetch_calib.sh</code> 가 Pi 에서 폴더를 하나로 묶어 한 번에 보내고 Mac 에서 푼다(같은 날 약 3분 30초). 받은 장수가 Pi 의 장수와 같은지도 확인한다.</p>
+      <pre><code class="lang-bash">cd ~/ros2_rpi5
+./scripts/fetch_calib.sh calib_stereo_k      # recording 1 -> calib_stereo_k/all
+./scripts/fetch_calib.sh calib_stereo        # recording 2 -> calib_stereo/all
+#   ✓ left ____ · right ____ (Pi: ____) · ____M in ____ s
+#   another ssh alias:  PI_HOST=pi3 ./scripts/fetch_calib.sh calib_stereo</code></pre>
+      <p class="small">압축(<code>COMPRESS=gzip</code> 또는 <code>zstd</code>)도 고를 수 있지만 기본은 끔이다. 프레임이 이미 JPEG 라 다시 압축해도 약 4 % 만 준다(213 MB 녹화, gzip -1, 2026-11-23). 받을 폴더가 이미 있으면 덮어쓰지 않고 멈춘다 — 앞 녹화를 다른 이름으로 옮긴 뒤 받는다.</p>
+
+      <h3>3-5. 카메라별 K · D 를 구한다 <span class="tag mac">Mac</span></h3>
+      <p>녹화 1 로 한다. 08 §3-9 7 · 8번의 스크립트를 왼쪽 · 오른쪽에 한 번씩 쓴다. 모니터 보드가 9×6 이므로 <code>--cols 9 --rows 6</code>, <code>--square</code> 는 3-2 에서 읽고 자로 확인한 값이다.</p>
+      <pre><code class="lang-bash">cd ~/ros2_rpi5
+# left
+python3 scripts/pick_calib_frames.py --src calib_stereo_k/all/left --dst calib_stereo_k/mono_left --cols 9 --rows 6
+python3 scripts/calibrate_camera.py --images 'calib_stereo_k/mono_left/*.jpg' --cols 9 --rows 6 --square ____ \
+    --out ros2_ws/src/rpi5_bringup/config/camera_info.yaml
+# right
+python3 scripts/pick_calib_frames.py --src calib_stereo_k/all/right --dst calib_stereo_k/mono_right --cols 9 --rows 6
+python3 scripts/calibrate_camera.py --images 'calib_stereo_k/mono_right/*.jpg' --cols 9 --rows 6 --square ____ \
+    --out ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml</code></pre>
+      <p>각각 고른 프레임 20장 이상, RMS 재투영 오차 0.5 px 이하를 본다. 판정과 시야각 읽는 법은 08 §3-9 의 "계산 결과를 읽는 법"과 같다(<code>2304x1296</code> 모드이므로 수평 시야각 약 66°). 두 카메라는 같은 모델이라 fx 가 서로 몇 % 안에서 비슷해야 한다. 스크립트가 단계마다 하는 일은 <a href="ref-calib.html">부록 G</a> 에 그림으로 풀었다.</p>
+
+      <h3>3-6. 두 쪽 모두 멈춰 있던 짝을 고른다 <span class="tag mac">Mac</span></h3>
+      <p>녹화 2 로 한다. 아래 스크립트를 <code>scripts/pick_stereo_pairs.py</code> 로 저장해 실행한다. 휴대폰 보드는 영상에서 차지하는 범위가 작아 자세 사이의 차이도 작게 계산되므로, 자세 차이 하한을 기본 0.08 대신 <code>--min-diff 0.04</code> 로 준다(2026-11-23: 0.08 이면 8쌍, 0.04 면 36쌍). 고르는 기준은 08 §3-9 7번과 같고, 두 가지가 더해진다 — 보드가 <strong>두 영상 모두</strong>에서 검출되고 <strong>두 영상 모두</strong> 멈춰 있어야 하며, 코너 번호의 방향이 두 영상에서 같아야 한다(2-3).</p>
+      <pre><code class="lang-python">#!/usr/bin/env python3
+"""pick_stereo_pairs.py — pick left/right pairs for stereo calibration from a synced recording (08s §3-6).
+
+On the Mac:
+    python3 scripts/pick_stereo_pairs.py --src calib_stereo/all --dst calib_stereo/pairs --cols 9 --rows 6
+
+  A pair is kept when (1) the board is found in both images, (2) both images are still
+  (mean corner motion vs. the previous pair &lt;= max-move px on each side), (3) the corner order
+  runs the same way in both images, and (4) its pose differs from the pairs already kept.
+  Among those, the sharpest pairs come first; at most --max pairs are copied.
+"""
+import argparse
+import glob
+import os
+import shutil
+import sys
+
+import cv2
+import numpy as np
+
+
+def pose_feature(corners, cols, rows, w, h):
+    """Board position, size and tilt in the image as five numbers near 0..1."""
+    c = corners.reshape(rows, cols, 2)
+    center = c.reshape(-1, 2).mean(axis=0)
+    tl, tr, bl, br = c[0, 0], c[0, -1], c[-1, 0], c[-1, -1]
+    top, bottom = np.linalg.norm(tr - tl), np.linalg.norm(br - bl)
+    left, right = np.linalg.norm(bl - tl), np.linalg.norm(br - tr)
+    size = np.sqrt(cv2.contourArea(np.float32([tl, tr, br, bl])) / (w * h))
+    tilt_lr = (left - right) / (left + right)
+    tilt_ud = (top - bottom) / (top + bottom)
+    return np.array([center[0] / w, center[1] / h, size, tilt_lr * 2, tilt_ud * 2])
+
+
+def same_direction(cl, cr):
+    """First-to-last corner vector must point the same way in both images."""
+    vl = cl[-1, 0] - cl[0, 0]
+    vr = cr[-1, 0] - cr[0, 0]
+    return float(np.dot(vl, vr)) &gt; 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--src', required=True, help='folder with left/ and right/')
+    ap.add_argument('--dst', required=True)
+    ap.add_argument('--cols', type=int, default=9)
+    ap.add_argument('--rows', type=int, default=6)
+    ap.add_argument('--max-move', type=float, default=2.0)
+    ap.add_argument('--min-diff', type=float, default=0.08)
+    ap.add_argument('--max', type=int, default=40)
+    args = ap.parse_args()
+
+    pattern = (args.cols, args.rows)
+    flags = cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_FAST_CHECK
+    names = sorted(os.path.basename(f) for f in glob.glob(os.path.join(args.src, 'left', '*.jpg')))
+    names = [n for n in names if os.path.exists(os.path.join(args.src, 'right', n))]
+    if not names:
+        sys.exit(f'no pairs in {args.src}/left and {args.src}/right')
+
+    found, flipped, still = 0, 0, []
+    prev = None                                   # corners of the previous pair, or None
+    for n in names:
+        gl = cv2.imread(os.path.join(args.src, 'left', n), cv2.IMREAD_GRAYSCALE)
+        gr = cv2.imread(os.path.join(args.src, 'right', n), cv2.IMREAD_GRAYSCALE)
+        okl, cl = cv2.findChessboardCorners(gl, pattern, flags)
+        okr, cr = cv2.findChessboardCorners(gr, pattern, flags)
+        if not (okl and okr):
+            prev = None
+            continue
+        found += 1
+        if not same_direction(cl, cr):
+            flipped += 1
+            prev = None
+            continue
+        if prev is not None:
+            ml = np.linalg.norm(cl - prev[0], axis=2).mean()
+            mr = np.linalg.norm(cr - prev[1], axis=2).mean()
+            if ml &lt;= args.max_move and mr &lt;= args.max_move:
+                h, w = gl.shape
+                sharp = min(cv2.Laplacian(gl, cv2.CV_64F).var(), cv2.Laplacian(gr, cv2.CV_64F).var())
+                still.append((sharp, n, pose_feature(cl, args.cols, args.rows, w, h)))
+        prev = (cl, cr)
+
+    picked = []
+    for sharp, n, feat in sorted(still, key=lambda t: -t[0]):
+        if all(np.linalg.norm(feat - p[2]) &gt;= args.min_diff for p in picked):
+            picked.append((sharp, n, feat))
+            if len(picked) &gt;= args.max:
+                break
+
+    for side in ('left', 'right'):
+        d = os.path.join(args.dst, side)
+        os.makedirs(d, exist_ok=True)
+        for old in glob.glob(os.path.join(d, '*.jpg')):
+            os.remove(old)
+        for _, n, _ in picked:
+            shutil.copy(os.path.join(args.src, side, n), d)
+    print(f'pairs {len(names)} / board in both {found} / order flipped {flipped} / '
+          f'still {len(still)} / picked {len(picked)} -&gt; {args.dst}')
+
+
+if __name__ == '__main__':
+    main()</code></pre>
+      <pre><code class="lang-bash">python3 scripts/pick_stereo_pairs.py --src calib_stereo/all --dst calib_stereo/pairs --cols 7 --rows 4 --min-diff 0.04
+#   pairs ____ / board in both ____ / order flipped ____ / still ____ / picked ____ -> calib_stereo/pairs</code></pre>
+      <p><code>picked</code> 가 20 이상이어야 한다. <code>order flipped</code> 는 0 이어야 정상이다 — 0 이 아니면 체커보드가 9×6 으로 떠 있는지(3-2) 본다. <code>board in both</code> 가 적으면 보드가 한쪽 화면 밖으로 나간 프레임이 많은 것이다 — 3-3 의 마지막 요령대로 다시 녹화한다.</p>
+
+      <h3>3-7. R · T 와 정렬값을 계산한다 <span class="tag mac">Mac</span></h3>
+      <p>아래 스크립트를 <code>scripts/stereo_calibrate.py</code> 로 저장해 실행한다. 3-5 의 두 파일에서 <code>K</code> · <code>D</code> 를 읽어 고정하고, <code>R</code> · <code>T</code> 를 구한 뒤 정렬값 <code>R</code> · <code>P</code> 를 같은 두 파일에 써 넣는다.</p>
+      <pre><code class="lang-python">#!/usr/bin/env python3
+"""stereo_calibrate.py — R and T between the two cameras on the bar, plus rectification (08s §3-8).
+
+On the Mac:
+    python3 scripts/stereo_calibrate.py --pairs calib_stereo/pairs --cols 9 --rows 6 --square 0.0xxx \
+        --left ros2_ws/src/rpi5_bringup/config/camera_info.yaml \
+        --right ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml
+
+  Reads K and D of each camera from the two YAML files (written by calibrate_camera.py),
+  keeps them fixed, and solves only R and T. Then it writes R (rectification) and P (projection)
+  back into the same two files. K and D are left unchanged.
+
+    python3 scripts/stereo_calibrate.py --pairs calib_stereo/pairs --cols 9 --rows 6 --check \
+        --left ... --right ...
+  --check changes nothing: it rectifies new pairs with the saved files and reports the row error.
+"""
+import argparse
+import glob
+import os
+import sys
+
+import cv2
+import numpy as np
+import yaml
+
+
+def load_info(path):
+    with open(path) as fp:
+        info = yaml.safe_load(fp)
+    K = np.array(info['camera_matrix']['data'], dtype=np.float64).reshape(3, 3)
+    D = np.array(info['distortion_coefficients']['data'], dtype=np.float64)
+    R = np.array(info['rectification_matrix']['data'], dtype=np.float64).reshape(3, 3)
+    P = np.array(info['projection_matrix']['data'], dtype=np.float64).reshape(3, 4)
+    size = (int(info['image_width']), int(info['image_height']))
+    return info, K, D, R, P, size
+
+
+def save_info(path, info, R, P):
+    info['rectification_matrix']['data'] = [float(v) for v in R.ravel()]
+    info['projection_matrix']['data'] = [float(v) for v in P.ravel()]
+    with open(path, 'w') as fp:
+        yaml.safe_dump(info, fp, sort_keys=False)
+
+
+def subpix_window(corners, pattern):
+    """cornerSubPix half-window: about 1/3 of the corner spacing (one square in the image), 2..11 px."""
+    c = corners.reshape(pattern[1], pattern[0], 2)
+    square_px = np.median(np.linalg.norm(np.diff(c, axis=1), axis=2))
+    return int(max(2, min(11, square_px / 3)))
+
+
+def find_pairs(folder, pattern):
+    """Corners of every pair where the board is found in both images."""
+    crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
+    left_pts, right_pts, size = [], [], None
+    for fl in sorted(glob.glob(os.path.join(folder, 'left', '*.jpg'))):
+        fr = os.path.join(folder, 'right', os.path.basename(fl))
+        gl = cv2.imread(fl, cv2.IMREAD_GRAYSCALE)
+        gr = cv2.imread(fr, cv2.IMREAD_GRAYSCALE)
+        if gl is None or gr is None:
+            continue
+        okl, cl = cv2.findChessboardCorners(gl, pattern, None)
+        okr, cr = cv2.findChessboardCorners(gr, pattern, None)
+        if not (okl and okr):
+            print(f'  board not found in both: {os.path.basename(fl)}')
+            continue
+        win = subpix_window(cl, pattern)            # window must stay inside one square
+        cl = cv2.cornerSubPix(gl, cl, (win, win), (-1, -1), crit)
+        cr = cv2.cornerSubPix(gr, cr, (win, win), (-1, -1), crit)
+        left_pts.append(cl)
+        right_pts.append(cr)
+        size = gl.shape[::-1]
+    return left_pts, right_pts, size
+
+
+def row_error(left_pts, right_pts, K1, D1, R1, P1, K2, D2, R2, P2):
+    """After rectification the same corner must sit on the same image row in both images."""
+    dy = []
+    for cl, cr in zip(left_pts, right_pts):
+        ul = cv2.undistortPoints(cl, K1, D1, R=R1, P=P1)
+        ur = cv2.undistortPoints(cr, K2, D2, R=R2, P=P2)
+        dy.append(np.abs(ul[:, 0, 1] - ur[:, 0, 1]))
+    dy = np.concatenate(dy)
+    return float(dy.mean()), float(dy.max())
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--pairs', required=True, help='folder with left/ and right/')
+    ap.add_argument('--cols', type=int, default=9)
+    ap.add_argument('--rows', type=int, default=6)
+    ap.add_argument('--square', type=float, help='square size [m], measured with a ruler (not needed with --check)')
+    ap.add_argument('--left', required=True, help='camera_info YAML of the left camera')
+    ap.add_argument('--right', required=True, help='camera_info YAML of the right camera')
+    ap.add_argument('--check', action='store_true', help='only report the row error with the saved files')
+    args = ap.parse_args()
+
+    pattern = (args.cols, args.rows)
+    info1, K1, D1, R1, P1, size1 = load_info(args.left)
+    info2, K2, D2, R2, P2, size2 = load_info(args.right)
+    left_pts, right_pts, size = find_pairs(args.pairs, pattern)
+    if len(left_pts) &lt; 10:
+        sys.exit(f'{len(left_pts)} pairs with the board in both images — at least 10, 20 or more recommended')
+    if size != size1 or size != size2:
+        sys.exit(f'image size {size} differs from the YAML files {size1} / {size2}')
+
+    if args.check:
+        mean, worst = row_error(left_pts, right_pts, K1, D1, R1, P1, K2, D2, R2, P2)
+        print(f'{len(left_pts)} pairs, row error after rectification: mean {mean:.2f} px, max {worst:.2f} px')
+        print('OK' if mean &lt; 0.5 else 'NG — the cameras moved on the bar or the bar bent: recalibrate R and T')
+        return
+
+    if args.square is None:
+        sys.exit('--square is required: the measured size of one square [m]')
+    objp = np.zeros((args.cols * args.rows, 3), np.float32)
+    objp[:, :2] = np.mgrid[0:args.cols, 0:args.rows].T.reshape(-1, 2) * args.square
+    obj_pts = [objp] * len(left_pts)
+
+    # K and D stay as calibrated per camera; only R and T are solved.
+    crit = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 100, 1e-6)
+    rms, _, _, _, _, R, T, _, _ = cv2.stereoCalibrate(
+        obj_pts, left_pts, right_pts, K1, D1, K2, D2, size,
+        criteria=crit, flags=cv2.CALIB_FIX_INTRINSIC)
+
+    # Rectification: rotate both images so that matching points share a row.
+    # alpha=0 keeps only pixels valid in both images.
+    R1, R2, P1, P2, Q, _, _ = cv2.stereoRectify(
+        K1, D1, K2, D2, size, R, T, flags=cv2.CALIB_ZERO_DISPARITY, alpha=0)
+    mean, worst = row_error(left_pts, right_pts, K1, D1, R1, P1, K2, D2, R2, P2)
+
+    angles = np.degrees(cv2.Rodrigues(R)[0].ravel())
+    baseline = float(np.linalg.norm(T))
+    print(f'\npairs used: {len(left_pts)}, stereo RMS reprojection error: {rms:.3f} px')
+    print('R (right camera relative to left) as rotation vector [deg]:', np.round(angles, 3))
+    print('T [m]:', np.round(T.ravel(), 5), f'  |T| = {baseline * 1000:.1f} mm  &lt;- compare with the ruler')
+    print(f'row error after rectification: mean {mean:.2f} px, max {worst:.2f} px')
+    print(f'right P[0,3] = {P2[0, 3]:.3f}  (= -fx\' x baseline)')
+
+    save_info(args.left, info1, R1, P1)
+    save_info(args.right, info2, R2, P2)
+    print(f'\nwrote R and P into {args.left} and {args.right}')
+
+
+if __name__ == '__main__':
+    main()</code></pre>
+      <pre><code class="lang-bash">python3 scripts/stereo_calibrate.py --pairs calib_stereo/pairs --cols 7 --rows 4 --square ____ \
+    --left ros2_ws/src/rpi5_bringup/config/camera_info.yaml \
+    --right ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml</code></pre>
+      <div class="callout why"><span class="ct">결과를 읽는 법</span>
+        <ul>
+          <li><strong>stereo RMS reprojection error</strong> — 0.5 px 이하면 좋다. 3-5 의 카메라별 RMS 보다 많이 크면(예: 1 px 이상) 짝 중에 두 카메라가 다른 순간에 찍은 것이 섞였거나, 기판이 녹화 중 바 위에서 움직인 것이다.</li>
+          <li><strong>|T|</strong> — 두 렌즈 중심 사이의 거리다. 자로 두 렌즈의 중심 간격을 재서 비교한다. 차이가 1 ~ 2 % 를 넘으면 <code>--square</code>(2-6)부터 의심한다.</li>
+          <li><strong>T 의 방향</strong> — 오른쪽 카메라는 왼쪽 카메라의 x 양의 방향(영상의 오른쪽)에 있으므로, 왼쪽에서 오른쪽으로 가는 변환의 <code>T</code> 는 x 성분이 음수이고 크기가 |T| 에 가깝다. y · z 성분은 몇 mm 이하여야 한다.</li>
+          <li><strong>R (회전 벡터, 도)</strong> — 두 카메라가 거의 평행하게 달렸으면 세 값 모두 몇 도 이하다. 크면 기판이 바 위에서 비스듬히 고정된 것이다. 정렬이 보정하지만, 정렬로 잘려 나가는 영상 영역이 커진다.</li>
+          <li><strong>row error after rectification</strong> — 평균 0.5 px 미만이면 통과다. 이 값이 3-9 의 확인 기준이 된다.</li>
+          <li><strong>right P[0,3]</strong> — −fx′ × |T| 이다. 음수이고 크기가 fx 와 |T|[m] 의 곱에 가까워야 한다.</li>
+        </ul>
+      </div>
+
+      <h3>3-8. Pi 에 배포하고 두 camera_info 를 확인한다 <span class="tag cli">컨테이너</span></h3>
+      <p>Mac 에서 <code>./scripts/sync-to-pi.sh</code> 를 실행하고, 컨테이너에서 <code>colcon build --symlink-install --packages-select rpi5_bringup</code> 을 한다. 3-1 의 두 명령에 <code>camera_info_url</code> 을 하나씩 더해 다시 띄운다.</p>
+      <pre><code class="lang-bash"># terminal 1 — add to the left command
+  -p camera_info_url:="file:///ros2_ws/install/rpi5_bringup/share/rpi5_bringup/config/camera_info.yaml"
+# terminal 2 — add to the right command
+  -p camera_info_url:="file:///ros2_ws/install/rpi5_bringup/share/rpi5_bringup/config/camera_info_right.yaml"
+
+# terminal 3
+ros2 topic echo /stereo/left/camera_info --once --field p
+ros2 topic echo /stereo/right/camera_info --once --field p
+#   right p[3] = 3-7 의 right P[0,3] 과 같은 값, left p[3] = 0</code></pre>
+      <p>두 <code>p</code> 가 0 이면 파일을 못 찾은 것이다 — URL 형식(<code>file:///…</code>)과 경로, 노드 로그를 본다(08 §3-11).</p>
+
+      <h3>3-9. 섀시에 단 뒤 다시 구하고, 그 뒤로는 보드 없이 확인한다 <span class="tag asm">조립 후</span></h3>
+      <p><strong>섀시에 단 직후 — R · T 를 다시 구한다.</strong> 바를 섀시에 조이고 FPC 케이블을 바 쪽에서 한 번 고정한다(케이블이 흔들려도 렌즈 블록까지 힘이 가지 않게). 로봇을 움직이지 않게 두고 녹화 2 만 다시 한다 — 3-1 · 3-3(녹화 2) · 3-4 · 3-6 · 3-7 · 3-8. <code>K</code> · <code>D</code> 는 그대로 쓰므로 녹화 1 과 3-5 는 건너뛴다. 바의 기울기 · 위치는 이와 별개로 <a href="09a-assembly-gate.html">09a</a> 에서 URDF 에 넣는다.</p>
+      <p><strong>그 뒤로 — 보드 없이 확인한다.</strong> 정비하거나 케이블 · 카메라를 만진 뒤에 한다. 무늬가 있는 아무 장면(벽, 천장, 방)을 향한 채 로봇을 두고 3-1 · 3-3 대로 10 ~ 20초 녹화해 Mac 으로 가져온다(3-4). 아래 스크립트를 <code>scripts/stereo_row_check.py</code> 로 저장해 실행한다. 두 영상에서 같은 점(특징점)을 찾아 저장된 <code>R</code> · <code>P</code> 로 정렬하고, 몇 행 어긋나는지 본다.</p>
+      <pre><code class="lang-python">#!/usr/bin/env python3
+"""stereo_row_check.py — check the stereo calibration without a board (08s).
+
+On the Mac, after a short synced recording of any textured scene (record_stereo_frames.py):
+    python3 scripts/stereo_row_check.py --src calib_stereo/all \
+        --left ros2_ws/src/rpi5_bringup/config/camera_info.yaml \
+        --right ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml
+
+  Matches the same scene points between left and right (SIFT), rectifies them with the R and P
+  stored in the two YAML files, and reports how many rows they are apart. With a valid R and T the
+  offset is about 0. A constant offset means the angle between the two cameras changed after the
+  calibration. 1 px is about 0.12 deg at fx 472.
+"""
+import argparse
+import glob
+import os
+import sys
+
+import cv2
+import numpy as np
+import yaml
+
+
+def load(path):
+    with open(path) as fp:
+        d = yaml.safe_load(fp)
+    m = lambda key, shape: np.array(d[key]['data'], dtype=np.float64).reshape(shape)
+    return (m('camera_matrix', (3, 3)), np.array(d['distortion_coefficients']['data'], dtype=np.float64),
+            m('rectification_matrix', (3, 3)), m('projection_matrix', (3, 4)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--src', required=True, help='folder with left/ and right/')
+    ap.add_argument('--left', required=True)
+    ap.add_argument('--right', required=True)
+    ap.add_argument('--step', type=int, default=15, help='use every Nth pair (15 = two per second at 30 fps)')
+    ap.add_argument('--limit', type=float, default=1.0, help='pass if |median offset| is below this [px]')
+    args = ap.parse_args()
+
+    K1, D1, R1, P1 = load(args.left)
+    K2, D2, R2, P2 = load(args.right)
+    if np.allclose(R1, np.eye(3)) and np.allclose(R2, np.eye(3)):
+        sys.exit('R is identity in both files — run stereo_calibrate.py first')
+
+    sift = cv2.SIFT_create(1500)
+    matcher = cv2.BFMatcher()
+    offsets = []
+    for fl in sorted(glob.glob(os.path.join(args.src, 'left', '*.jpg')))[::args.step]:
+        fr = os.path.join(args.src, 'right', os.path.basename(fl))
+        gl = cv2.imread(fl, cv2.IMREAD_GRAYSCALE)
+        gr = cv2.imread(fr, cv2.IMREAD_GRAYSCALE)
+        if gl is None or gr is None:
+            continue
+        kl, dl = sift.detectAndCompute(gl, None)
+        kr, dr = sift.detectAndCompute(gr, None)
+        if dl is None or dr is None:
+            continue
+        good = [p[0] for p in matcher.knnMatch(dl, dr, k=2)
+                if len(p) == 2 and p[0].distance &lt; 0.7 * p[1].distance]   # Lowe ratio test
+        if len(good) &lt; 30:
+            continue
+        pl = np.float32([kl[g.queryIdx].pt for g in good]).reshape(-1, 1, 2)
+        pr = np.float32([kr[g.trainIdx].pt for g in good]).reshape(-1, 1, 2)
+        ul = cv2.undistortPoints(pl, K1, D1, R=R1, P=P1)[:, 0]
+        ur = cv2.undistortPoints(pr, K2, D2, R=R2, P=P2)[:, 0]
+        dy = ul[:, 1] - ur[:, 1]
+        disparity = ul[:, 0] - ur[:, 0]
+        ok = (disparity &gt; 0) &amp; (np.abs(dy) &lt; 40)      # drop wrong matches
+        if ok.sum() &gt;= 20:
+            offsets.append(float(np.median(dy[ok])))
+
+    if len(offsets) &lt; 5:
+        sys.exit(f'only {len(offsets)} usable pairs — point the cameras at a scene with texture')
+    o = np.array(offsets)
+    med = float(np.median(o))
+    print(f'{len(o)} pairs, row offset median {med:.2f} px (10-90 %: {np.percentile(o, 10):.2f} .. '
+          f'{np.percentile(o, 90):.2f}), about {med / P1[0, 0] * 57.3:.2f} deg')
+    print('OK' if abs(med) &lt; args.limit else 'NG — the angle between the cameras changed: recalibrate R and T')
+
+
+if __name__ == '__main__':
+    main()</code></pre>
+      <pre><code class="lang-bash">python3 scripts/stereo_row_check.py --src calib_stereo/all \
+    --left ros2_ws/src/rpi5_bringup/config/camera_info.yaml \
+    --right ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml
+#   ____ pairs, row offset median ____ px (10-90 %: ____ .. ____), about ____ deg
+#   OK  /  NG — the angle between the cameras changed: recalibrate R and T</code></pre>
+      <p><code>OK</code>(중앙값 1 px 미만)면 그대로 쓴다. <code>NG</code> 면 위의 "섀시에 단 직후" 절차로 <code>R</code> · <code>T</code> 를 다시 구한다. 이 확인이 앞의 측정과 같은 값을 내는지는 2026-11-23 녹화로 대조했다 — 보드로 잰 행 어긋남 0.19 · 11.72 · 4.86 px 에 이 방법은 0.29 · 11.89 · 5.04 px 였다.</p>
+
+      <h3>3-10. 기록한다</h3>
+      <p><code>hardware/INVENTORY.md</code> 4절에 적는다.</p>
+      <ul>
+        <li>"캘리브레이션" 행 — 왼쪽 · 오른쪽 칸에 각 카메라의 fx · fy · cx · cy 와 수평 시야각, 조건(센서 모드 <code>2304:1296</code> · 초점 수동 1.0 · 촬영 경로 "08s 동기 녹화").</li>
+        <li>"스테레오 보정" 행 — <code>R</code>(회전 벡터, 도) · <code>T</code> · stereo RMS · |T| 와 자로 잰 렌즈 간격의 차.</li>
+        <li>"두 카메라 촬영 시각 차" 행 — 3-3 의 |dt| 중앙값 · 최대값(<code>2304:1296</code> 모드).</li>
+      </ul>
+
+      <h3>3-11. 자주 겪는 문제</h3>
+      <div class="tbl"><table class="compact fixed"><colgroup><col class="w30"><col class="w36"><col class="w34"></colgroup>
+        <thead><tr><th>증상</th><th>원인</th><th>해결</th></tr></thead>
+        <tbody>
+          <tr><td>녹화 끝에 <code>no pairs</code>, 또는 <code>unmatched</code> 가 짝 수만큼 많다</td><td>동기가 잡히지 않아 두 카메라의 시각 차가 2 ms 를 넘는다</td><td>3-1 의 <code>SyncMode</code> 1 · 2 와 <code>SyncReady</code> 를 확인한다</td></tr>
+          <tr><td><code>order flipped</code> 가 0 이 아니다</td><td>대칭 보드(칸 홀수 × 홀수)를 띄웠다</td><td>모니터는 <code>&amp;cols=9&amp;rows=6</code>, 휴대폰은 기본값(7 × 4) 그대로 (3-2)</td></tr>
+          <tr><td>휴대폰 화면의 칸이 직사각형이다</td><td>Safari 가 고치기 전의 옛 파일을 쓰고 있다</td><td>주소 끝에 <code>?v=2</code> 처럼 붙여 다시 연다(3-2)</td></tr>
+          <tr><td>|T| 가 모니터 녹화와 휴대폰 녹화에서 약 9 % 다르다</td><td>모니터 보드를 창 상태(110 px)로 띄우고 전체 화면 값(120 px)을 <code>--square</code> 에 넣었다</td><td>녹화한 상태의 칸을 자로 재서 <code>--square</code> 를 고친다. <code>K</code> · <code>D</code> 는 칸 크기와 무관하다</td></tr>
+          <tr><td>휴대폰 녹화로 구한 <code>K</code> 의 fx 가 수백 px 다르다</td><td>작은 보드는 영상 가운데만 덮어 초점거리와 왜곡이 갈리지 않는다</td><td><code>K</code> · <code>D</code> 는 녹화 1(모니터)로 구한다(3-2)</td></tr>
+          <tr><td><code>board in both</code> 가 적다</td><td>보드가 한쪽 화면 밖으로 나간 프레임이 많다</td><td>보드를 두 화면 모두에 통째로 담아 다시 녹화(3-3)</td></tr>
+          <tr><td>|T| 가 자로 잰 간격과 몇 % 다르다</td><td><code>--square</code> 가 실제 칸 크기와 다르다</td><td>10칸 폭을 자로 다시 재서 <code>--square</code> 를 고친다(3-2)</td></tr>
+          <tr><td>stereo RMS 가 카메라별 RMS 보다 훨씬 크다</td><td>다른 순간에 찍힌 짝이 섞였거나 녹화 중 기판이 움직였다</td><td>기판 고정을 확인하고 다시 녹화. 짝 고르기의 <code>--max-move</code> 를 2.0 보다 키우지 않는다</td></tr>
+          <tr><td>stereo RMS 가 0.5 px 를 넘고, 녹화를 다시 할 때마다 <code>R</code> 이 다르게 나온다</td><td>녹화 중이나 녹화 사이에 바 · 케이블 · 렌즈 블록에 손이 닿았다(2-1)</td><td>바를 고정하고 손대지 않은 채 보드만 움직여 다시 녹화</td></tr>
+          <tr><td><code>stereo_row_check.py</code> 가 <code>NG</code></td><td>케이블이나 카메라를 만진 뒤 두 카메라 사이 각도가 바뀌었다</td><td>3-9 "섀시에 단 직후" 절차로 <code>R</code> · <code>T</code> 를 다시 구한다</td></tr>
+        </tbody>
+      </table></div>
+
+      <h2>✅ 검증 체크포인트</h2>
+      <ul class="checklist">
+        <li><label><input type="checkbox" data-key="s-sync"><span>두 노드가 <code>2304x1296</code> 모드 · 초점 수동 1.0 으로 떠 있고, <code>/diagnostics</code> 의 <code>SyncReady</code> 가 양쪽 모두 true 다</span></label></li>
+        <li><label><input type="checkbox" data-key="s-record"><span>60초 동기 녹화에서 약 1800 짝을 얻었고, |dt| 중앙값 · 최대값을 INVENTORY 에 적었다</span></label></li>
+        <li><label><input type="checkbox" data-key="s-mono"><span>왼쪽 · 오른쪽 각각 20장 이상으로 <code>K</code> · <code>D</code> 를 구했고, 두 RMS 가 0.5 px 이하다</span></label></li>
+        <li><label><input type="checkbox" data-key="s-pairs"><span>짝 고르기에서 <code>picked</code> 20 이상, <code>order flipped</code> 0 이다</span></label></li>
+        <li><label><input type="checkbox" data-key="s-rt"><span>stereo RMS 0.5 px 이하, 정렬 뒤 행 오차 평균 0.5 px 미만이고, |T| 가 자로 잰 렌즈 간격과 2 % 안에서 맞는다</span></label></li>
+        <li><label><input type="checkbox" data-key="s-deploy"><span><code>/stereo/right/camera_info</code> 의 <code>p[3]</code> 가 3-7 의 right P[0,3] 과 같다</span></label></li>
+        <li><label><input type="checkbox" data-key="s-record-inv"><span>INVENTORY 4절의 캘리브레이션 · 스테레오 보정 행을 채웠다</span></label></li>
+        <li><label><input type="checkbox" data-key="s-check"><span><span class="tag asm">조립 후</span> 바를 섀시에 단 뒤 <code>R</code> · <code>T</code> 를 다시 구했고, <code>stereo_row_check.py</code> 가 <code>OK</code> 다</span></label></li>
+      </ul>
+
+      <h2>🤔 이해 확인</h2>
+      <details class="quiz"><summary>1. 바를 손에 들고 이리저리 기울이며 녹화했다. 바 전체가 기운 것이 R · T 를 틀리게 하는가?</summary>
+        <div class="ans">아니다. 캘리브레이션은 프레임마다 보드에 대한 바의 자세를 따로 계산하고, <code>R</code> · <code>T</code> 는 두 카메라 사이의 관계라 바 전체의 기울기와 무관하다. 틀리게 하는 것은 한 카메라만 다른 카메라에 대해 기우는 것이다 — 손으로 쥐는 힘에 바가 휘거나, 렌즈 블록 · 케이블이 눌리는 경우다(2-1 의 표). 그래서 녹화는 바를 고정하고 보드를 움직여 한다.</div></details>
+      <details class="quiz"><summary>2. SyncMode 를 끄고 녹화하면 무엇이 문제인가?</summary>
+        <div class="ans">두 카메라의 촬영 시각 차가 8 ~ 10 ms 가 된다. 바를 손에 들고 있으면 그 사이에도 바가 움직이므로, 두 영상의 보드 위치 차이에 "카메라 사이의 차이"와 "그 시간 동안 움직인 양"이 섞인다. 그 결과 <code>R</code> · <code>T</code> 가 틀린다. 이 쪽의 녹화 스크립트는 시각 차가 2 ms 를 넘는 짝을 버리므로, 동기 없이 녹화하면 짝이 거의 남지 않는다.</div></details>
+      <details class="quiz"><summary>3. 08 §3-9 의 8×6 보드를 그대로 쓰면 왜 위험한가?</summary>
+        <div class="ans">칸이 9×7(홀수 × 홀수)이라 180° 돌려도 같은 모양이다. 그러면 코너 번호 순서가 왼쪽 영상과 오른쪽 영상에서 반대가 될 수 있고, 서로 다른 점끼리 짝지어져 <code>R</code> · <code>T</code> 가 틀린다. 오류 메시지는 나오지 않는다. 칸 10×7(내부 코너 9×6)은 180° 돌린 모양이 달라서 순서가 하나로 정해진다.</div></details>
+      <details class="quiz"><summary>4. 08 §3-9 에서는 --square 가 결과에 영향이 없었는데, 이 쪽에서는 왜 중요한가?</summary>
+        <div class="ans"><code>K</code> · <code>D</code> 는 픽셀 단위 값이라 칸 크기와 무관하다. <code>T</code> 는 보드 좌표의 단위를 그대로 따르므로 <code>--square</code> 가 1 % 틀리면 |T| 가 1 % 틀리고, 시차로 계산하는 모든 거리도 1 % 틀린다. 그래서 3-7 에서 |T| 를 자로 잰 렌즈 간격과 비교한다.</div></details>
+      <details class="quiz"><summary>5. 3-7 에서 r · p 를 camera_info 에 넣었다. 08d 의 방위각 계산 결과가 바뀌는가?</summary>
+        <div class="ans">바뀌지 않는다. 08d 의 노드는 <code>camera_info</code> 의 <code>k</code> 만 읽는다. 이 쪽은 <code>k</code> · <code>d</code> 를 3-5 의 값 그대로 두고 <code>r</code> · <code>p</code> 만 채운다. <code>r</code> · <code>p</code> 는 정렬된 영상을 쓰는 스테레오 깊이 계산이 읽는다.</div></details>
+
+      <div class="pager"></div>
+    </div>
+  </main>
+</div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

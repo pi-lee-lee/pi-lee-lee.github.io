@@ -109,7 +109,7 @@ ros2 topic echo /stereo/left/image_raw --field step --once          # 640 폭 ×
         </tbody>
       </table></div>
       <p>"share" 라는 이름이 <em>복사 없음을 보장</em>하지는 않는다. <strong>인코딩이 같을 때만</strong> 공유한다. 우리 카메라는 <code>bgr8</code> 로 보내므로 <code>toCvShare(msg, "bgr8")</code> 은 <strong>복사 없이</strong> 메시지 버퍼를 가리킨다 —
-      메시지 → <code>cv::Mat</code> 단계에서 복사 비용이 없다. 반대로 <code>"mono8"</code> 을 요청하면 매 프레임 640×480 바이트를 변환·복사하고, <code>"rgb8"</code> 을 요청하면 채널 순서를 바꾸느라 640×480×3 바이트를 복사한다.
+      메시지 → <code>cv::Mat</code> 단계에서 복사 비용이 없다. 반대로 <code>"mono8"</code> 을 요청하면 매 프레임 640×360 바이트를 변환·복사하고, <code>"rgb8"</code> 을 요청하면 채널 순서를 바꾸느라 640×360×3 바이트를 복사한다.
       모델 입력이 RGB 라서 순서를 바꿔야 한다면(08b) <code>cv_bridge</code> 에 맡기지 말고 <code>blobFromImage</code> 의 <code>swapRB</code> 에 맡겨 변환을 한 번으로 끝낸다. 이 판단을 하려면 먼저 <em>지금 복사가 일어나는지</em> 알아야 한다.</p>
 
       <h3>2-3. <code>cv::Mat</code> 의 메모리 모델 — 복사를 피하는 것이 C++ 을 쓰는 이유</h3>
@@ -119,14 +119,14 @@ cv::Mat b = src.clone();         // 깊은 복사. 독립된 버퍼
 src.copyTo(roi);                 // 기존 버퍼(뷰)에 "그 자리에" 써 넣는다 — 08b 의 레터박스가 이 성질을 쓴다
 cv::resize(src, dst, ...);       // 출력 인자 dst 는 필요하면 함수가 알아서 할당한다</code></pre>
       <p>Python 의 numpy 도 같은 뷰/복사 구분이 있지만, C++ 에서는 <strong>메시지 → Mat → 처리 → 메시지</strong> 연쇄 전체를 복사 없이 이을 수 있다.
-      640×480 컬러 한 장은 0.9 MB 이고 30 fps 면 초당 27 MB — 불필요한 복사 한 번이 곧 CPU 몇 % 다. 08c 에서 "CPU 를 비운다"는 목표는 여기서부터 시작된다.</p>
+      640×360 컬러 한 장은 0.7 MB 이고 30 fps 면 초당 21 MB — 불필요한 복사 한 번이 곧 CPU 몇 % 다. 08c 에서 "CPU 를 비운다"는 목표는 여기서부터 시작된다.</p>
       <div class="callout warn"><span class="ct"><code>cv::Mat out = work;</code> 뒤에 <code>out</code> 위에 그리면</span>
         <p><code>work</code> 도 같이 바뀐다. 같은 버퍼이기 때문이다. 원본을 보존한 채 그리려면 <code>clone()</code> 이 필요하다. §3-2 의 <code>contours</code> 모드가 그렇게 되어 있는 이유를 코드에서 찾아보십시오.</p>
       </div>
 
       <h3>2-4. <code>image_transport</code> — 왜 그냥 <code>create_publisher</code> 를 안 쓰는가</h3>
       <p>쓸 수는 있다. 하지만 <code>image_transport</code> 로 발행하면 <code>image_transport_plugins</code> 가 설치된 환경에서 <code>/stereo/left/image_proc/compressed</code>(JPEG) 토픽이 <strong>자동으로 같이</strong> 생긴다.
-      Pi 안의 노드끼리는 raw 로 받고(압축 비용 없음), Mac 의 Foxglove 는 compressed 로 받는다(Wi-Fi 로는 raw 27 MB/s 를 전송하지 못한다). 어느 쪽을 받을지는 구독자가 고른다.
+      Pi 안의 노드끼리는 raw 로 받고(압축 비용 없음), Mac 의 Foxglove 는 compressed 로 받는다(Wi-Fi 로는 raw 21 MB/s 를 전송하지 못한다). 어느 쪽을 받을지는 구독자가 고른다.
       구독 쪽도 마지막 인자 <code>"raw"</code> / <code>"compressed"</code> 로 전송 방식을 고른다.</p>
       <div class="callout why"><span class="ct"><code>ImageTransport</code> 클래스가 아니라 자유 함수를 쓰는 이유</span>
         <p><code>image_transport::ImageTransport</code> 클래스의 생성자는 <code>rclcpp::Node::SharedPtr</code> 를 요구한다. 그런데 <strong>노드의 생성자 안에서는 아직 그 노드를 가리키는 shared_ptr 가 없다</strong>
@@ -343,7 +343,7 @@ ros2 topic hz /stereo/left/image_proc           # 같거나 약간 낮아야 한
 ros2 topic list | grep image_proc          # /stereo/left/image_proc, /stereo/left/image_proc/compressed 가 같이 있다
 ros2 topic echo /stereo/left/image_proc --field header.frame_id --once   # stereo_left_optical_link — header 를 복사한 결과
 ros2 topic echo /stereo/left/image_proc --field encoding --once          # bgr8</code></pre>
-      <p>Foxglove: Image 패널 두 개를 만들어 <code>/stereo/left/image_raw</code> 와 <code>/stereo/left/image_proc</code> 를 나란히 둔다 (둘 다 QoS <code>Best Effort</code>).
+      <p>Foxglove: Image 패널 두 개를 만들어 <code>/stereo/left/image_raw</code> 와 <code>/stereo/left/image_proc</code> 를 나란히 둔다.
       Wi-Fi 대역폭이 부족하면 <code>/stereo/left/image_proc/compressed</code> 를 고른다. 이 토픽은 <code>image_transport</code> 가 자동으로 만든 것이다.</p>
       <p>재빌드 없이 동작을 바꿔 본다:</p>
       <pre><code class="lang-bash">ros2 param set /image_proc_node mode contours
@@ -352,7 +352,7 @@ ros2 param set /image_proc_node scale 1.0
 ros2 param dump /image_proc_node                    # 현재 값 전체를 YAML 로</code></pre>
 
       <h3>3-4. 성능 측정 — 숫자로 말하기</h3>
-      <p>로그의 ms 값을 읽어 아래 표를 <strong>직접 채운다.</strong> 640×480 입력, Pi 5, Release 빌드 기준의 참고 범위를 옆에 두었다. 측정한 값이 범위를 크게 벗어나면 빌드 타입이나 카메라 해상도부터 확인한다.</p>
+      <p>로그의 ms 값을 읽어 아래 표를 <strong>직접 채운다.</strong> 640×360 입력, Pi 5, Release 빌드 기준의 참고 범위를 옆에 두었다. 측정한 값이 범위를 크게 벗어나면 빌드 타입이나 카메라 해상도부터 확인한다.</p>
       <div class="tbl"><table class="compact">
         <thead><tr><th><code>mode</code></th><th><code>scale 1.0</code> (ms)</th><th><code>scale 0.5</code> (ms)</th><th>참고 범위 (scale 1.0)</th></tr></thead>
         <tbody>
@@ -365,7 +365,7 @@ ros2 param dump /image_proc_node                    # 현재 값 전체를 YAML 
       </table></div>
       <pre><code class="lang-bash">top -p $(pgrep -f image_proc_node)      # CPU %. 한 코어 = 100 %</code></pre>
       <div class="callout why"><span class="ct"><code>scale 0.5</code> 가 왜 "2배" 가 아니라 "약 4배" 빠른가</span>
-        <p>처리 시간은 픽셀 수에 비례하고, 가로·세로가 각각 절반이면 픽셀 수는 1/4 이다. 640×480 = 307,200 픽셀, 320×240 = 76,800 픽셀.
+        <p>처리 시간은 픽셀 수에 비례하고, 가로·세로가 각각 절반이면 픽셀 수는 1/4 이다. 640×360 = 230,400 픽셀, 320×180 = 57,600 픽셀.
         08b 에서 검출 입력을 640 에서 320 으로 줄일 때 같은 계산이 적용된다 — 다만 그때는 <em>작은 물체를 놓치는</em> 대가가 있다.</p>
       </div>
 
@@ -563,7 +563,7 @@ source install/setup.bash
 ros2 run rpi5_vision detection_overlay</code></pre>
       <p>아직 <code>/detections</code> 를 발행하는 노드가 없으므로 <code>/stereo/left/annotated</code> 는 원본과 같은 영상이다 — <strong>정상이다.</strong> 가짜 검출을 하나 발행해 그리기 경로를 검증한다.</p>
       <pre><code class="lang-bash">ros2 topic pub -r 2 /detections vision_msgs/msg/Detection2DArray \
-  "{header: {frame_id: stereo_left_optical_link}, detections: [{bbox: {center: {position: {x: 320.0, y: 240.0}}, size_x: 100.0, size_y: 80.0}, results: [{hypothesis: {class_id: person, score: 0.9}}]}]}"</code></pre>
+  "{header: {frame_id: stereo_left_optical_link}, detections: [{bbox: {center: {position: {x: 320.0, y: 180.0}}, size_x: 100.0, size_y: 80.0}, results: [{hypothesis: {class_id: person, score: 0.9}}]}]}"</code></pre>
       <p>Foxglove Image 패널에서 <code>/stereo/left/annotated</code> 를 열면 화면 중앙에 <code>person 0.90</code> 박스가 보인다. <code>ros2 topic pub</code> 은 RELIABLE 로 발행하고 우리 구독자는 BEST_EFFORT 이므로 연결된다(03 §2-7 의 호환 규칙 — 반대 조합이면 연결되지 않는다).
       가짜 메시지의 <code>stamp</code> 는 0 이라 <code>lag</code> 가 매우 큰 숫자로 나오는 것도 정상이다.</p>
 
@@ -574,7 +574,7 @@ ros2 run rpi5_vision detection_overlay</code></pre>
         <li><label><input type="checkbox" data-key="cp2"><span><code>rpi5_vision</code> 을 만들고 <code>CMakeLists.txt</code> 에 <code>find_package(OpenCV)</code> + <code>target_link_libraries(${OpenCV_LIBS})</code> 를 넣어 Release 로 빌드했다</span></label></li>
         <li><label><input type="checkbox" data-key="cp3"><span><code>ros2 topic hz /stereo/left/image_proc</code> 가 <code>/stereo/left/image_raw</code> 와 비슷한 fps 를 보인다</span></label></li>
         <li><label><input type="checkbox" data-key="cp4"><span><code>ros2 topic echo /stereo/left/image_proc --field header.frame_id --once</code> 가 원본과 같은 frame_id 를 보인다 (header 복사 확인)</span></label></li>
-        <li><label><input type="checkbox" data-key="cp5"><span>Foxglove Image 패널 두 개(QoS Best Effort)에 <code>/stereo/left/image_raw</code> 와 <code>/stereo/left/image_proc</code> 가 나란히 보인다</span></label></li>
+        <li><label><input type="checkbox" data-key="cp5"><span>Foxglove Image 패널 두 개에 <code>/stereo/left/image_raw</code> 와 <code>/stereo/left/image_proc</code> 가 나란히 보인다</span></label></li>
         <li><label><input type="checkbox" data-key="cp6"><span><code>ros2 param set /image_proc_node mode contours</code> 로 재빌드 없이 처리가 바뀌는 것을 봤다</span></label></li>
         <li><label><input type="checkbox" data-key="cp7"><span>§3-4 의 표를 실측값으로 채웠고, <code>scale 0.5</code> 가 약 1/4 시간인 이유를 설명할 수 있다</span></label></li>
         <li><label><input type="checkbox" data-key="cp8"><span>Python 판을 실행해 같은 <code>edges</code> 처리의 ms 를 C++ 과 비교했다</span></label></li>

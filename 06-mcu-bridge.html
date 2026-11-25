@@ -1145,7 +1145,11 @@ public:
     pub_drive_ = create_publisher&lt;std_msgs::msg::UInt8&gt;("mcu/drive_state", rclcpp::QoS(1).reliable().transient_local());   // /mcu/fault 와 같은 QoS
     pub_event_ = create_publisher&lt;std_msgs::msg::String&gt;("mcu/event", rclcpp::QoS(10).reliable());
     pub_ctrl_ = create_publisher&lt;std_msgs::msg::Float64MultiArray&gt;("mcu/control", rclcpp::QoS(10));   // 0x85 출력 제어 - 순서는 아래 handle_ctrl()
-    tf_broadcaster_ = std::make_unique&lt;tf2_ros::TransformBroadcaster&gt;(*this);
+    // 쓰지 않을 발행자는 만들지 않는다. publish_tf 는 기동 때 한 번만 읽으므로 false 로 뜬 노드는 끝까지 TF 를 보내지 않는다.
+    // 그래서 publish_tf:=false 인 브리지는 /tf 의 발행자 목록에도 나오지 않는다 (§3-10 확인).
+    if (publish_tf_) {
+      tf_broadcaster_ = std::make_unique&lt;tf2_ros::TransformBroadcaster&gt;(*this);
+    }
     // ~/power = /mcu_bridge/power. true -&gt; 0x10 on, false -&gt; 0x10 off.
     srv_power_ = create_service&lt;std_srvs::srv::SetBool&gt;(
       "~/power", [this](const std::shared_ptr&lt;std_srvs::srv::SetBool::Request&gt; req,
@@ -1733,7 +1737,12 @@ int main(int argc, char ** argv)
     wheel_radius: 0.0325      # [m]  NOMINAL(fake) 임의 값. 실제 값은 06b §3-1
     wheel_separation: 0.145   # [m]  NOMINAL(fake) 임의 값. 실제 값은 06b §3-1
     encoder_cpr: 1000         # [counts/rev] NOMINAL(fake) 임의 값. 실제 값은 06b §3-1</code></pre>
-      <p>같은 블록의 <code>baudrate</code> · <code>base_frame</code> · <code>imu_frame</code> · <code>imu_primary</code> 도 이때 함께 고친다. 목록은 이 절 끝 "런치파일에서 C++ 판으로 교체하기"에 있다. <code>base_frame</code> 이 <code>base_link</code> 인 채로는 아래 TF 확인이 통과하지 못한다(이해 확인 8번).</p>
+      <p>같은 블록의 아래 네 줄도 이때 함께 고친다. <code>baudrate</code> · <code>base_frame</code> 은 기존 줄의 값을 바꾸고, <code>imu_frame</code> · <code>imu_primary</code> 는 새로 더한다. <code>base_frame</code> 이 <code>base_link</code> 인 채로는 아래 TF 확인이 통과하지 못한다(이해 확인 8번).</p>
+      <pre><code class="lang-yaml"># robot_params.yaml 의 mcu_bridge: 블록
+    baudrate: 460800                # 계약 v2. 115200 이면 실물 MCU 와 통신하지 못한다(이 절의 가짜 MCU 는 포트를 열지 않아 영향 없음)
+    base_frame: "base_footprint"    # URDF 의 루트 (05). base_link 로 두면 base_link 의 부모가 둘이 된다
+    imu_frame: "imu_link"           # 새 키. 05 의 URDF 링크 이름
+    imu_primary: 0                  # 새 키. 0 = WT901 (이 로봇의 IMU)</code></pre>
       <p><strong>어디서 고치는가.</strong> <code>robot_params.yaml</code> 의 원본은 Mac 의 저장소에 있고, Pi 의 <code>~/ros2_rpi5</code> 는 실행 사본이다(02 §3-2).
       그래서 <strong>Mac 에서 고치고, Mac 에서 세고, Pi 로 보낸다.</strong> Pi 의 사본을 직접 고치면 다음 <code>sync-to-pi.sh</code> 가 Mac 의 것으로 덮어쓴다. <span class="tag mac">Mac</span></p>
       <pre><code class="lang-bash"># Mac, 저장소 루트에서. 세 줄의 상태가 바뀌었는지 센다.
@@ -1746,8 +1755,10 @@ int main(int argc, char ** argv)
 ./scripts/sync-to-pi.sh          # 고친 yaml 을 Pi 의 사본으로 (02 §3-2)</code></pre>
       <p>그다음은 다시 컨테이너다. <span class="tag pi">Pi 호스트</span> → <span class="tag cli">컨테이너</span></p>
       <pre><code class="lang-bash">#  아래 ② 는 install 공간의 yaml 을 읽는다. --symlink-install 로 빌드했다면 소스의 링크라 바로 반영되고,
-#  아니라면 yaml 을 고친 뒤 rpi5_bringup 을 다시 빌드해야 반영된다 (다시 빌드해서 해로울 것은 없다):
-cd /ros2_ws &amp;&amp; colcon build --symlink-install --packages-select rpi5_bringup</code></pre>
+#  아니라면 yaml 을 고친 뒤 rpi5_bringup 을 다시 빌드해야 반영된다 (다시 빌드해서 해로울 것은 없다).
+#  rpi5_bringup 은 아직 Python 판 rpi5_mcu_bridge 에 의존하므로 (교체는 이 쪽 끝) 둘을 함께 빌드한다.
+#  Python 판이 install 에 없으면 rpi5_bringup 만 고른 빌드는 "package.sh 를 찾지 못했다" 로 멈춘다:
+cd /ros2_ws &amp;&amp; colcon build --symlink-install --packages-select rpi5_mcu_bridge rpi5_bringup</code></pre>
 
       <h4>빌드하고 가짜 MCU 로 띄운다</h4>
       <pre><code class="lang-bash">cd /ros2_ws
@@ -1790,7 +1801,8 @@ ros2 topic echo /odom --field pose.pose.position.x --once
 
 # Python 판 (참고 구현)
 ros2 launch rpi5_mcu_bridge mcu_bridge.launch.py simulate:=true</code></pre>
-      <p><strong>TF 확인:</strong> <code>ros2 launch rpi5_description description.launch.py use_fake_joints:=false</code> 를 함께 띄운다. 그다음 <code>ros2 run tf2_tools view_frames</code> 로 만든 PDF 에서 <code>odom → base_footprint → base_link → …</code> 가 하나의 트리로 이어져야 한다. <code>ros2 run tf2_ros tf2_echo odom base_link</code> 의 x 가 <code>/odom</code> 과 같은지 본다.
+      <p><strong>TF 확인:</strong> <code>ros2 launch rpi5_description description.launch.py use_fake_joints:=false</code> 를 함께 띄운다. 그다음 <code>ros2 run tf2_tools view_frames</code> 로 만든 PDF 에서 <code>odom → base_footprint → base_link → …</code> 가 하나의 트리로 이어져야 한다. <code>ros2 run tf2_ros tf2_echo odom base_link</code> 의 x 가 <code>/odom</code> 과 같은지 본다. z 는 05 의 xacro 의 <code>wheel_radius</code>(<code>rpi5_robot.urdf.xacro</code> 는 0.0325)다. <code>base_footprint → base_link</code> 고정 관절의 높이가 더해지기 때문이다. 이 z 는 yaml 이 아니라 xacro 에서 온다.
+      PDF 에 <code>odom → base_link</code> 만 있고 <code>base_footprint</code> 가 없거나 따로 떨어져 있으면 브리지가 <code>odom → base_link</code> 를 발행하고 있는 것이다. <code>base_frame</code> 이 아직 <code>base_link</code> 다 → 위의 yaml 네 줄. yaml 을 고친 뒤 <code>rpi5_bringup</code> 을 다시 빌드해야 install 공간의 사본이 바뀐다.
       <strong>바퀴 링크 4개</strong>(<code>front_left_wheel_link</code> … <code>rear_right_wheel_link</code>)도 <code>base_link</code> 아래에 연결돼 있어야 한다. 가짜 관절 발행자를 껐으므로(<code>use_fake_joints:=false</code>) 바퀴 TF 의 입력은 브리지의 <code>/joint_states</code> 뿐이다.
       빠져 있으면 <code>ros2 topic echo /joint_states --once</code> 의 <code>name</code> 을 05 의 xacro 관절 이름(<code>${prefix}_wheel_joint</code>)과 글자 단위로 비교한다. 고칠 곳은 §3-4 의 <code>js.name</code> 이다.</p>
 
@@ -1957,7 +1969,7 @@ ekf_filter_node:
         같은 이유로 IMU 의 <code>orientation</code>(센서 내부 융합 각도)도 넣지 않는다. §3-4 에서 <code>orientation_covariance[0] = -1</code> 로 "없음"을 표시했다. 넣고 싶으면 먼저 §3-7 표에서 그 각도의 오차가 얼마인지 잰다.</p>
       </div>
       <p><strong>실행 순서</strong> — TF 는 한 프레임에 부모가 하나다. 브리지의 <code>publish_tf</code> 를 <strong>먼저 끄고</strong> EKF 를 켠다. 05 의 URDF 에 <code>imu_link</code> 가 활성 상태여야 EKF 가 IMU 의 각속도를 <code>base_footprint</code> 축으로 변환할 수 있다.</p>
-      <p><strong>구성은 가짜 MCU 로 통과시킨다.</strong> §3-2 의 <code>LoopbackMcu</code> 가 가짜 IMU 를 내는 것도 이 확인을 위해서다. ekf.yaml · 토픽 이름 · QoS · 프레임 이름 · TF 발행자가 하나인지는 전부 하드웨어 없이 확인된다.</p>
+      <p><strong>구성은 가짜 MCU 로 통과시킨다.</strong> §3-2 의 <code>LoopbackMcu</code> 가 가짜 IMU 를 내는 것도 이 확인을 위해서다. ekf.yaml · 토픽 이름 · QoS · 프레임 이름 · <code>odom → base_footprint</code> 를 보내는 노드가 하나인지는 전부 하드웨어 없이 확인된다.</p>
       <p><code>imu_link</code> 는 URDF 에서 온다. 05 §3-2 에서 <code>rpi5_robot.urdf.xacro</code> 의 <code>imu_link</code> 블록을 활성화했으므로 기본 모델을 그대로 쓴다. 위치 값은 임의 값이지만 이 확인의 결과는 같다. <code>two_d_mode</code> 에서 EKF 가 IMU 로부터 쓰는 것은 vyaw 하나이고, 강체의 각속도는 어느 점에서 재도 같으므로 <code>imu_link</code> 의 <em>위치</em>는 결과에 들어오지 않는다. 결과에 영향을 주는 것은 <em>방향</em>(rpy)뿐이고, 방향의 실측은 09a 에서 한다.</p>
       <pre><code class="lang-bash"># 터미널 1: 브리지 — 가짜 MCU, TF 를 끈다 (yaml 의 publish_tf: false 로 바꿔도 된다)
 ros2 run rpi5_mcu_bridge_cpp mcu_bridge_node --ros-args --params-file /ros2_ws/src/rpi5_bringup/config/robot_params.yaml -p simulate:=true -p publish_tf:=false
@@ -1967,7 +1979,14 @@ ros2 launch rpi5_description description.launch.py use_fake_joints:=false
 ros2 run robot_localization ekf_node --ros-args --params-file /ros2_ws/src/rpi5_bringup/config/ekf.yaml
 # 터미널 4: 확인
 ros2 topic hz /odometry/filtered                          # 50 Hz
-ros2 topic info /tf -v | grep -A2 'Node name'             # /tf 발행자에 ekf_filter_node 가 있고 mcu_bridge 는 없어야 한다 (robot_state_publisher 는 바퀴 관절 TF 때문에 함께 보인다 — 정상)
+timeout --foreground -s INT 10 ros2 topic echo /tf --field transforms | grep -c "child_frame_id='base_footprint'"
+#   grep -c = 맞는 줄을 출력하지 않고, 입력이 끝났을 때 그 개수만 출력한다.
+#   -s INT = 10 초 뒤 Ctrl+C 와 같은 신호로 echo 를 끝낸다. 기본 신호(TERM)면 echo 가 버퍼에 쥐고 있던 출력이 버려진다.
+#   --foreground = 신호를 echo 에만 보낸다. 없으면 터미널에서 칠 때 같은 줄의 grep 까지 신호를 받아 개수를 출력하기 전에 끝난다(아무것도 안 나온다).
+#   odom → base_footprint 변환의 개수. 출처가 50 Hz 하나면 10 초에 500 을 넘지 못한다. 500 을 넘으면 두 노드가 함께 보낸다.
+#   500 보다 적게 나오는 것은 정상이다 — echo 가 뜨는 데 걸리는 시간(1 ~ 4 초)이 매번 달라 그만큼 덜 센다. 판정은 상한으로 한다
+ros2 topic info /tf -v | grep -E 'Node name:|Endpoint type'
+#   보조 확인: PUBLISHER 는 ekf_filter_node · robot_state_publisher(바퀴 관절 TF) 둘. mcu_bridge 는 publish_tf:=false 라 브로드캐스터를 만들지 않는다(§3-4)
 ros2 run tf2_ros tf2_echo odom base_footprint             # 값이 나오고, 정지 시 흔들리지 않는다
 ros2 run tf2_ros tf2_echo base_footprint imu_link         # URDF 의 imu_link — 없으면 EKF 가 "Could not obtain transform" 경고 후 IMU 를 버린다
 ros2 topic pub /cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.2}, angular: {z: 0.0}}" -r 10     # 다른 터미널에서
@@ -1976,9 +1995,9 @@ ros2 topic echo /odometry/filtered --field pose.pose.position      # x 가 /odom
       <div class="callout note"><span class="ct">이 절의 "효과를 눈으로"는 수행을 09a 로 옮겼다</span>
         <p><span class="tag asm">조립 후</span> <strong>왜 지금이 아닌가</strong> — 가짜 IMU 의 gz 는 명령 ω 그대로라 휠 yaw 와 IMU yaw 가 언제나 같다. 그래서 EKF 가 고칠 차이가 없다. 바퀴를 띄운 벤치에서는 반대로 휠 오도메트리에는 회전이 나오는데 차체(IMU)는 돌지 않는다. 차이는 보이지만 어느 쪽이 참인지 판정할 기준(실제로 돈 각도)이 없다.</p>
         <p>융합의 효과는 바퀴가 바닥에서 미끄러지며 도는 실제 제자리 회전에서만 보인다. 절차는 <a href="09a-assembly-gate.html#s3-5-5">09a §3-5-5</a> 에 있다. 여기서는 <strong>무엇을 보게 되는지</strong>만 알아 두고 지나간다. 09a 에서는 제자리 360° 회전에서 <code>/odom</code> yaw 와 <code>/odometry/filtered</code> yaw 를 나란히 놓고, filtered 가 어느 쪽에 가까운지 본다.</p>
-        <p class="small">여기까지의 <strong>구성</strong>(<code>ekf.yaml</code> · 토픽 이름 · QoS · 프레임 이름 · TF 발행자가 하나인지)은 이 쪽에서 가짜 MCU 로 통과시킨다. 아래 "런치파일에 넣기"도 이 쪽에서 한다.</p>
+        <p class="small">여기까지의 <strong>구성</strong>(<code>ekf.yaml</code> · 토픽 이름 · QoS · 프레임 이름 · <code>odom → base_footprint</code> 를 보내는 노드가 하나인지)은 이 쪽에서 가짜 MCU 로 통과시킨다. 아래 "런치파일에 넣기"도 이 쪽에서 한다.</p>
       </div>
-      <p><strong>런치파일에 넣기</strong> — <code>robot.launch.py</code> 에 <code>use_ekf</code> 인자와 EKF 노드를 더한다. 브리지의 <code>publish_tf</code> 에는 <code>use_ekf</code> 의 반대값을 넘긴다(joint_state_publisher 에 <code>use_mcu</code> 의 반대값을 넘긴 것과 같은 방법).</p>
+      <p><strong>런치파일에 넣기</strong> — <code>robot.launch.py</code> 에 <code>use_ekf</code> 인자와 EKF 노드를 더하고, 그 노드를 <code>return LaunchDescription([...])</code> 목록에 넣는다. 브리지의 <code>publish_tf</code> 에는 <code>use_ekf</code> 의 반대값을 넘긴다(joint_state_publisher 에 <code>use_mcu</code> 의 반대값을 넘긴 것과 같은 방법).</p>
       <pre><code class="lang-python">        DeclareLaunchArgument('use_ekf', default_value='true',
                               description='robot_localization EKF 로 odom+IMU 융합, TF 발행 (06 §3-10)'),
     ...
@@ -1991,7 +2010,21 @@ ros2 topic echo /odometry/filtered --field pose.pose.position      # x 가 /odom
         package='robot_localization', executable='ekf_node', name='ekf_filter_node', output='screen',
         parameters=[PathJoinSubstitution([bringup_share, 'config', 'ekf.yaml'])],
         condition=IfCondition(LaunchConfiguration('use_ekf')),
-    )</code></pre>
+    )
+    ...
+    return LaunchDescription([
+        *args,
+        LogInfo(msg='[rpi5_bringup] 로봇 기동 — ros2 node list 로 확인하십시오.'),
+        description,
+        mcu_bridge,
+        ekf,
+        lidar,
+    ])</code></pre>
+      <p><code>Node(...)</code> 는 노드를 띄우는 행동을 만들 뿐이다. 런치가 실행하는 것은 <code>return LaunchDescription([...])</code> 목록에 든 행동뿐이므로 <code>ekf</code> 를 목록에 넣는다. 목록에 넣었는지는 노드를 띄우지 않고 확인할 수 있다.</p>
+      <pre><code class="lang-bash">ros2 launch -p rpi5_bringup robot.launch.py | grep ExecInPkg
+#   -p = 런치를 실행하지 않고 실행할 행동의 목록만 출력한다
+#   기대: mcu_bridge_node · ekf_node · rplidar_node 세 줄. robot_state_publisher 는 포함한 description.launch.py 안에 있어 따로 나오지 않는다(-p 는 포함한 런치를 펼치지 않는다)
+#   조건(use_lidar 등)은 실행할 때 판정하므로 false 인 노드도 이 목록에는 나온다</code></pre>
       <p>뒤 단계와의 연결: 09 §3-6 의 Nav2 파라미터에서 <code>odom_topic</code> 을 <code>/odometry/filtered</code> 로 준다. EKF 를 <em>끄고</em> 싶으면 <code>use_ekf:=false</code> 로 띄운다. 그러면 브리지가 다시 TF 를 발행하고 Nav2 는 <code>/odom</code> 을 쓴다. 어느 쪽이든 <code>odom → base_footprint</code> 를 발행하는 노드는 <strong>정확히 하나</strong>다.</p>
 
       <h3>3-11. Foxglove 로 보기 <span class="tag mac">Mac</span> <span class="tag sim">SIM</span></h3>
@@ -2043,7 +2076,7 @@ ros2 topic echo /odometry/filtered --field pose.pose.position      # x 가 /odom
         <li><label><input type="checkbox" data-key="power-service-sim"><span><code>simulate:=true</code> 에서 <code>ros2 service call /mcu_bridge/power std_srvs/srv/SetBool "{data: true}"</code> 를 부르면 노드 로그에 <code>MCU 전원 idle -&gt; armed</code> 가 찍힌다. <code>false</code> 로 부르면 <code>armed -&gt; idle</code> 이 찍힌다. 서비스의 <code>success</code> 가 "켜졌다"가 아니라 "보냈다"인 이유를 말할 수 있다</span></label></li>
         <li><label><input type="checkbox" data-key="bridge-watchdog-sim"><span><code>cmd_vel</code> 발행을 멈추면 0.5 s 뒤 <code>/odom</code> 의 <code>twist.twist.linear.x</code> 가 0 이 된다. 이것은 브리지(Pi 쪽) 워치독이다. MCU 의 200 ms 명령 워치독은 아직 확인하지 못했다는 것도 안다</span></label></li>
         <li><label><input type="checkbox" data-key="joint-names-match-urdf"><span><code>use_fake_joints:=false</code> 로 띄운 <code>view_frames</code> 에 <code>odom → base_footprint → base_link</code> 와 바퀴 링크 4개가 하나의 트리로 연결돼 있다. <code>/joint_states</code> 의 <code>name</code> 네 개가 05 의 xacro 관절 이름과 같다</span></label></li>
-        <li><label><input type="checkbox" data-key="cp16"><span><code>ekf.yaml</code> 을 작성하고 <code>publish_tf:=false</code> 로 브리지를 띄운다(<code>simulate:=true</code> 로 충분하다). <code>/tf</code> 발행자 목록에 <code>ekf_filter_node</code> 가 있고 <code>mcu_bridge</code> 는 없다. 즉 <code>odom → base_footprint</code> 를 발행하는 노드가 하나다. <code>tf2_echo odom base_footprint</code> 가 값을 출력한다</span></label></li>
+        <li><label><input type="checkbox" data-key="cp16"><span><code>ekf.yaml</code> 을 작성하고 <code>publish_tf:=false</code> 로 브리지를 띄운다(<code>simulate:=true</code> 로 충분하다). <code>/tf</code> 에서 <code>child_frame_id</code> 가 <code>base_footprint</code> 인 변환이 50 Hz 하나다(10 초에 500 이하. 500 을 넘으면 둘). 즉 <code>odom → base_footprint</code> 를 보내는 노드가 하나다. <code>/tf</code> 발행자 목록에 <code>mcu_bridge</code> 가 없다. <code>tf2_echo odom base_footprint</code> 가 값을 출력한다</span></label></li>
         <li><label><input type="checkbox" data-key="fake-mcu-limits"><span>가짜 MCU 가 검증하지 못한 것 여덟 가지(termios, 모드 진입과 실물 전원 시퀀스, 실제 스트림의 파서 재동기, fault · event 경로, <code>tick_ms</code> 시각 환산, <code>sensor_id = 1</code> 분기, 연 직후의 버리는 구간과 프레임 워치독, MCU 의 명령 워치독)를 표를 보지 않고 말할 수 있다. 각각이 왜 SIM 에서 실행되지 않는지, §3-4 코드의 어느 가지 때문인지 짚을 수 있다</span></label></li>
       </ul>
       <p class="progress-line"></p>
@@ -2080,7 +2113,7 @@ ros2 topic echo /odometry/filtered --field pose.pose.position      # x 가 /odom
       <details class="quiz"><summary>11. IMU 는 200 Hz 인데 왜 제어 루프는 1 kHz(1 ms)인가? 200 Hz 로 낮추면?</summary>
         <div class="ans">루프 주기는 <strong>가장 빠른 응답이 필요한 것</strong>이 정한다: 속도 PID 와 과전류 차단이다. 모터 전류는 수 ms 안에 한계를 넘을 수 있고, PID 의 dt 가 짧을수록 응답이 빠르다. 단 미분항은 오차의 차이를 dt 로 나누므로, dt 가 짧을수록 측정 잡음을 더 크게 증폭한다(fw-13 §2-2 — 그래서 속도 루프의 D 는 흔히 0 이다). IMU 는 그 루프가 매 주기 <em>읽기만</em> 하는 최신값이다(5 주기 동안 같은 값). 200 Hz 로 낮추면 PID 가 느려지고 과전류 검출이 5 ms 늦어진다 — IMU 와는 무관하다. 반대로 IMU 를 1 kHz 로 올릴 필요도 없다.</div></details>
       <details class="quiz"><summary>12. EKF 를 켤 때 브리지의 <code>publish_tf</code> 를 <code>false</code> 로 하는 이유는? 둘 다 켜면 오류가 나는가?</summary>
-        <div class="ans">오류는 나지 않는다. 그래서 위험하다. 두 노드가 <code>odom → base_footprint</code> 를 번갈아 발행하면 tf2 는 마지막 값을 쓰므로 로봇 위치가 두 추정치 사이를 50 Hz 로 오가고, SLAM 지도가 번지고, Nav2 가 진동한다. <code>ros2 topic info /tf -v</code> 의 발행자 목록에서 <code>odom → base_footprint</code> 를 발행하는 노드(<code>ekf_filter_node</code> · <code>mcu_bridge</code>)가 정확히 하나인지 확인한다. <code>robot_state_publisher</code> 는 바퀴 관절 TF 때문에 함께 보이는 것이 정상이다. <code>/odom</code> 토픽 자체는 계속 발행해야 한다. <code>/odom</code> 은 EKF 의 입력이다.</div></details>
+        <div class="ans">오류는 나지 않는다. 그래서 위험하다. 두 노드가 <code>odom → base_footprint</code> 를 번갈아 발행하면 tf2 는 마지막 값을 쓰므로 로봇 위치가 두 추정치 사이를 50 Hz 로 오가고, SLAM 지도가 번지고, Nav2 가 진동한다. 확인은 <code>/tf</code> 에 실려 오는 변환으로 한다. <code>child_frame_id</code> 가 <code>base_footprint</code> 인 변환을 세어 50 Hz 하나인지 본다. 두 노드가 함께 보내면 두 배가 된다. <code>ros2 topic info /tf -v</code> 의 발행자 목록은 보조 확인이다. 목록은 <code>/tf</code> 에 발행자를 연 노드를 보여 줄 뿐 그 노드가 어떤 프레임을 보내는지는 보여 주지 않는다. <code>robot_state_publisher</code> 도 <code>/tf</code> 발행자이지만 보내는 것은 바퀴 링크다. <code>/odom</code> 토픽 자체는 계속 발행해야 한다. <code>/odom</code> 은 EKF 의 입력이다.</div></details>
       <details class="quiz"><summary>13. WT901 에 자력계가 있는데 주행 중 방위(heading)에 쓰지 않는 이유는? 기동 시 한 번만 쓰는 안은 왜 폐기됐는가?</summary>
         <div class="ans">실내는 철골·콘크리트 철근·모터·스피커 자석·전선 때문에 자기장이 장소마다 수십 도씩 왜곡된다. 자력계 heading 을 EKF 에 절대 방위로 넣으면 로봇이 책상 옆을 지날 때마다 yaw 가 갑자기 바뀐다. 실내 로봇의 절대 방위는 SLAM(라이다 스캔 정합, 09)으로 얻는다. 자이로는 상대 회전만 재지만 드리프트가 느리고 왜곡이 없어 EKF 의 vyaw 로 쓴다. 시험용 BNO055 도 같은 이유로 NDOF 가 아니라 IMU 모드로 둔다. 기동 시 모터 전류가 없을 때 한 번만 읽는 안도 시험했다. 로봇에 단 채로는 보정이 되풀이되지 않았고, 같은 방향으로 50 cm 만 옮겨도 수평 자기장이 26 % 바뀌었다. 건물 자기장의 왜곡은 보정으로 지울 수 없다. 그래서 그 안도 폐기했다(fw-14 §2-14).</div></details>
       <details class="quiz"><summary>14. IMU 프레임의 각속도 단위가 0.1 °/s 다. 0.01 °/s 로 더 정밀하게 담으면 안 되는 이유는?</summary>

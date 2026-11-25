@@ -50,7 +50,7 @@
 <colgroup><col class="w50"><col class="w50"></colgroup>
 <thead><tr><th>바뀌면 다시 보정한다</th><th>바뀌어도 그대로 쓴다</th></tr></thead>
 <tbody>
-<tr><td>출력 해상도(640 × 480)</td><td>카메라를 차체 어디에 어떤 각도로 다는가</td></tr>
+<tr><td>출력 해상도(640 × 360)</td><td>카메라를 차체 어디에 어떤 각도로 다는가</td></tr>
 <tr><td>센서 모드(2304 × 1296)</td><td>카메라 높이, 기울기</td></tr>
 <tr><td>렌즈 위치(초점)</td><td>조명, 장면</td></tr>
 <tr><td>카메라 모듈 교체</td><td></td></tr>
@@ -62,7 +62,7 @@
 <p>스크립트가 계산해 주는 수평 시야각 = 2 × atan(가로 픽셀 수 ÷ (2 × fx)) 을 센서 모드와 맞춰 읽는다.</p>
 <ul>
   <li>센서 전체 모드(2304 × 1296)에서 좌우를 자르지 않았다면 렌즈 사양인 약 66° 부근이다.</li>
-  <li>4:3 출력을 만들며 좌우가 잘렸다면 그보다 좁다. 이것이 정상일 수 있다 — 중요한 것은 운용 스트림과 같은 조건에서 잰 값이라는 점이다.</li>
+  <li>그보다 좁으면 출력이 4:3 으로 바뀌어 좌우가 잘리지 않았는지 본다(이 가이드의 출력은 16:9 인 640 × 360).</li>
   <li>47° 부근(계산값)이면 중앙 2/3 크롭 모드(1536 × 864)로 찍힌 것이다. 촬영 명령의 <code>--mode</code> 를 확인한다.</li>
   <li>102° 부근(광각 렌즈의 사양)은 이 카메라의 어느 모드로도 설명되지 않는다. 광각 카메라가 꽂혀 있지 않은지, 칸 크기 · 코너 수 · 사진 해상도가 맞는지 다시 본다.</li>
 </ul>
@@ -76,7 +76,7 @@
 <h3 id="s3-2">3-2. 촬영 <span class="tag pi">Pi 호스트</span></h3>
 <p>컨테이너의 카메라 노드를 먼저 끝낸다(카메라는 한 프로세스만). 운용과 같은 해상도 · 센서 모드 · 렌즈 위치로 3 초마다 한 장씩 25 장을 찍는다. 매 장마다 보드의 위치 · 각도 · 거리를 바꾼다 — 화면 구석까지, 기울여서, 가까이와 멀리.</p>
 <pre><code class="lang-bash">mkdir -p /tmp/calib
-rpicam-still -n --width 640 --height 480 --mode 2304:1296:10:P \
+rpicam-still -n --width 640 --height 360 --mode 2304:1296:10:P \
   --autofocus-mode manual --lens-position 0.5 \
   -t 75000 --timelapse 3000 -o /tmp/calib/calib_%02d.jpg
 #   -t 75000 --timelapse 3000 : 75 초 동안 3 초마다 → 25 장. 셔터 소리가 없으니 시계를 본다
@@ -198,7 +198,7 @@ ros2 launch rpi5_vision camera.launch.py
 # 다른 터미널(컨테이너)
 ros2 topic echo /stereo/left/camera_info --once
 #   k: [fx, 0, cx, 0, fy, cy, 0, 0, 1]   ← 전부 0 이면 파일을 못 읽은 것
-#   width: 640  height: 480  distortion_model: plumb_bob</code></pre>
+#   width: 640  height: 360  distortion_model: plumb_bob</code></pre>
 <p>노드 로그에 "camera name mismatch" 경고가 나오면 YAML 의 <code>camera_name</code> 을 로그에 적힌 이름으로 바꾼다. 경고만 나고 값은 읽히는 경우가 많다.</p>
 <h3 id="s3-6">3-6. 기록 <span class="tag mac">Mac</span></h3>
 <p><code>hardware/INVENTORY.md</code> 4절의 캘리브레이션 행에 적는다. 값과 조건을 한 줄에 함께 둔다.</p>
@@ -208,7 +208,7 @@ ros2 topic echo /stereo/left/camera_info --once
 <tbody>
 <tr><td>fx · fy · cx · cy</td><td>스크립트 출력의 K 에서</td></tr>
 <tr><td>수평 시야각</td><td>스크립트 마지막 줄</td></tr>
-<tr><td>조건</td><td>640 × 480 · 센서 모드 2304 × 1296 · 렌즈 위치 0.5 · 호스트 <code>rpicam-still</code> 촬영</td></tr>
+<tr><td>조건</td><td>640 × 360 · 센서 모드 2304 × 1296 · 렌즈 위치 0.5 · 호스트 <code>rpicam-still</code> 촬영</td></tr>
 <tr><td>날짜 · 장수 · 재투영 오차</td><td>2026-__-__ · 24 장 · 0.41 px</td></tr>
 </tbody></table></div>
 <h2 id="checkpoints">✅ 검증 체크포인트</h2>
@@ -238,9 +238,9 @@ ros2 topic echo /stereo/left/camera_info --once
 <p>이 쪽에서 설명한 내용만으로 답할 수 있다. 답을 펼치기 전에 먼저 말로 답해 본다.</p>
 <details class="quiz"><summary>1. 카메라를 차체에 단 뒤에 보정을 다시 해야 하는가.</summary>
   <div class="ans"><p>아니다. K 와 왜곡 계수는 렌즈 · 센서 · 영상을 만드는 조건(해상도 · 센서 모드 · 렌즈 위치)의 값이라 어디에 달든 같다. 조립 뒤에 새로 재는 것은 카메라의 위치와 기울기다.</p></div></details>
-<details class="quiz"><summary>2. 640 × 480 으로 보정한 값을 1280 × 720 운용에 그대로 쓰면 무엇이 틀어지는가.</summary>
+<details class="quiz"><summary>2. 640 × 360 으로 보정한 값을 1280 × 720 운용에 그대로 쓰면 무엇이 틀어지는가.</summary>
   <div class="ans"><p>fx · fy · cx · cy 는 픽셀 단위라 해상도에 비례한다. 그대로 쓰면 픽셀을 방향으로 바꾸는 계산이 약 2 배 틀어진다. 해상도를 바꾸면 다시 보정한다.</p></div></details>
-<details class="quiz"><summary>3. 촬영과 운용이 둘 다 640 × 480 인데 화면 가장자리의 방향이 크게 어긋난다. 무엇을 의심하는가.</summary>
+<details class="quiz"><summary>3. 촬영과 운용이 둘 다 640 × 360 인데 화면 가장자리의 방향이 크게 어긋난다. 무엇을 의심하는가.</summary>
   <div class="ans"><p>센서 모드와 렌즈 위치다. 촬영은 전체 모드, 운용은 크롭 모드였다면 같은 640 픽셀이 덮는 각이 달라 fx 가 1.5 배 다르다. 자동초점이 켜져 렌즈가 움직였어도 fx 가 달라진다. 양쪽의 <code>Selected sensor format</code> 로그와 <code>LensPosition</code> 값을 대조한다.</p></div></details>
 <h2 id="next">다음</h2>
 <div class="callout tip"><span class="ct">여기까지 했으면</span>

@@ -70,7 +70,7 @@
           <tr><td>③ 요청에 대한 계획</td><td><strong>액션</strong> (goal)</td><td><code>/navigate_to_pose</code></td><td>"저기로 가라"는 수십 초가 걸리고 중간에 취소할 수 있어야 한다</td></tr>
           <tr><td>④ 이동 (세부는 MCU)</td><td><strong>토픽</strong></td><td><code>/cmd_vel</code>, <code>/odom</code></td><td>속도 명령과 위치 추정값이 초당 수십 번 흐른다</td></tr>
           <tr><td>⑤ 수행 정도의 지속 판정</td><td><strong>액션</strong> (feedback · result · cancel)</td><td><code>distance_remaining</code>, <code>number_of_recoveries</code></td><td>진행 상황을 받아 판단하고, 필요하면 취소한다 — 10 단계의 감독 노드가 하는 일</td></tr>
-          <tr><td>일회성 명령·질의</td><td><strong>서비스</strong></td><td><code>/lidar_node/stop_motor</code>, 지도 저장</td><td>즉시 끝나고 성공 여부만 알면 된다</td></tr>
+          <tr><td>일회성 명령·질의</td><td><strong>서비스</strong></td><td><code>/stop_motor</code>, 지도 저장</td><td>즉시 끝나고 성공 여부만 알면 된다</td></tr>
           <tr><td>현장에서 조절할 값</td><td><strong>파라미터</strong></td><td><code>wheel_radius</code>, <code>max_vel_x</code></td><td>코드를 고치지 않고 동작을 바꾼다</td></tr>
         </tbody>
       </table></div>
@@ -146,7 +146,7 @@ Vector3 angular   # x(roll) y(pitch) z(yaw)  [rad/s]</code></pre>
           <tr><td>응답 대기</td><td>없음</td><td>있음 (짧게)</td><td>있음 (길게, 비동기)</td></tr>
           <tr><td>취소</td><td>—</td><td>불가</td><td><strong>가능</strong></td></tr>
           <tr><td>쓰는 때</td><td>계속 흐르는 데이터</td><td>즉시 끝나는 질의</td><td>오래 걸리는 목표</td></tr>
-          <tr><td>예</td><td><code>/scan</code> <code>/cmd_vel</code></td><td><code>/lidar_node/stop_motor</code> <code>/map_saver/save_map</code></td><td><code>/navigate_to_pose</code></td></tr>
+          <tr><td>예</td><td><code>/scan</code> <code>/cmd_vel</code></td><td><code>/stop_motor</code> <code>/map_saver/save_map</code></td><td><code>/navigate_to_pose</code></td></tr>
         </tbody>
       </table></div>
       <div class="callout tip"><span class="ct">판단 기준 — 세 질문</span>
@@ -218,7 +218,7 @@ depth 1:   [ 15 ]                          항상 최신 하나만. 밀린 것�
           <li><strong>가끔 바뀌는 큰 것</strong>(<code>/map</code>, <code>/robot_description</code>, <code>/tf_static</code>) → <code>TRANSIENT_LOCAL</code>. 늦게 시작한 노드도 마지막 값을 받아야 한다.</li>
         </ul>
       </div>
-      <p><strong>실전 증상:</strong> "Foxglove 에서 <code>/scan</code> 이 안 보여요" → 대부분 QoS 불일치다. 센서 드라이버는 BEST_EFFORT 로 발행하는데 시각화 도구가 기본 RELIABLE 로 구독하면 연결되지 않는다. Foxglove 는 패널 설정에서 바꿀 수 있다.</p>
+      <p><strong>실전 증상:</strong> "내 노드(또는 RViz)에 센서 토픽이 안 들어와요" → QoS 불일치일 수 있다. 센서 드라이버가 BEST_EFFORT 로 발행하는데 구독자가 RELIABLE 로 구독하면 연결되지 않는다. 드라이버마다 발행 QoS 가 다르므로 <code>ros2 topic info &lt;토픽&gt; -v</code> 로 확인한다(이 프로젝트의 라이다 드라이버는 RELIABLE — 07 §2-5). Foxglove 는 이 문제가 생기지 않는다 — Foxglove 패널에는 QoS 설정이 없다 — Pi 의 <code>foxglove_bridge</code> 가 발행자의 QoS 를 보고 구독 QoS 를 정한다(발행자가 모두 RELIABLE 이면 RELIABLE, 아니면 BEST_EFFORT).</p>
       <p class="small"><strong>C++ 에서는:</strong> <code>rclcpp::QoS(10).best_effort()</code>, <code>rclcpp::QoS(1).transient_local()</code>, <code>rclcpp::SensorDataQoS()</code>.
       <a href="04-workspace-packages.html">04 단계 §3-6</a> 에서 불일치와 깊이 차이를 직접 재현한다.</p>
 

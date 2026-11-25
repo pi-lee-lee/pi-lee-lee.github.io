@@ -72,7 +72,7 @@
 <p><code>camera_ros</code> 는 <code>~/image_raw</code> 처럼 노드의 전체 이름(네임스페이스 + 노드 이름)을 접두어로 발행한다. 네임스페이스가 <code>stereo</code>, 노드 이름이 <code>left</code> 면 <code>/stereo/left/image_raw</code> 다. 파라미터 파일(YAML)의 맨 위 키도 그 전체 이름(<code>/stereo/left</code>)이어야 한다. 키가 다르면 파라미터가 오류 표시 없이 무시된다.</p>
 <p>이 로봇의 카메라는 Camera Module 3 일반 모델 두 대를 좌우로 나란히 둔 스테레오 한 쌍이다. 이 쪽은 <strong>왼쪽 카메라(CAM0) 하나</strong>만 띄운다. 오른쪽(CAM1, 이름 <code>right</code>)을 함께 띄우는 일은 뒤에 이어지는 스테레오 쪽에서 다룬다.</p>
 <h3 id="s2-5">2-5. 전송량</h3>
-<p>640 × 480 × 3 바이트 × 30 장 = 초당 약 27 MB 다. 유선이 아닌 Wi-Fi 로는 보내지 못한다. 노드가 JPEG 로 압축한 <code>/stereo/left/image_raw/compressed</code> 를 함께 발행하므로, Mac 의 Foxglove 는 그 토픽을 본다. Pi 안의 노드끼리는 압축 없는 <code>/stereo/left/image_raw</code> 를 쓴다.</p>
+<p>640 × 360 × 3 바이트 × 30 장 = 초당 약 21 MB 다. Pi 안의 노드끼리는 공유 메모리로 주고받아 문제가 없지만, Wi-Fi 로는 끊김 없이 보내기 어렵다. 노드가 JPEG 로 압축한 <code>/stereo/left/image_raw/compressed</code> 를 함께 발행하므로, Mac 의 Foxglove 는 그 토픽을 본다. Pi 안의 노드끼리는 압축 없는 <code>/stereo/left/image_raw</code> 를 쓴다.</p>
 <h2 id="lab">3. 실습</h2>
 <h3 id="s3-1">3-1. 장치 파일이 컨테이너에 보이는가 <span class="tag pi">Pi 호스트</span></h3>
 <pre><code class="lang-bash">ls -l /dev/dma_heap/ /dev/media0 /dev/video0
@@ -215,7 +215,7 @@ def generate_launch_description():
   ros__parameters:
     camera: 0                    # camera index (CAM0 connector = left)
     width: 640
-    height: 480
+    height: 360
     format: "RGB888"             # ROS encoding becomes bgr8 (section 2-3)
     sensor_mode: "2304:1296"     # full field of view, 56 fps limit (C1 section 2-2)
     frame_id: "stereo_left_optical_link"
@@ -239,11 +239,11 @@ ros2 launch rpi5_vision camera.launch.py</code></pre>
 ros2 topic hz /stereo/left/image_raw                                   # average rate: 30.0 근처
 ros2 topic echo /stereo/left/image_raw --field encoding --once         # bgr8
 ros2 topic echo /stereo/left/image_raw --field header.frame_id --once  # stereo_left_optical_link
-ros2 topic bw /stereo/left/image_raw                                   # 약 27 MB/s
+ros2 topic bw /stereo/left/image_raw                                   # 약 21 MB/s
 ros2 param get /stereo/left AfMode                                # Integer value is: 0
 ros2 param get /stereo/left LensPosition                          # Double value is: 0.5
 ros2 param get /stereo/left sensor_mode                           # String value is: 2304:1296</code></pre>
-<p>Mac 의 Foxglove 에서 <strong>Image</strong> 패널을 추가하고 토픽을 <code>/stereo/left/image_raw/compressed</code> 로 고른다. 패널 설정의 전송 품질(QoS)을 <strong>Best Effort</strong> 로 둔다. 카메라 앞에서 손을 흔들어 영상이 움직이는지 본다.</p>
+<p>Mac 의 Foxglove 에서 <strong>Image</strong> 패널을 추가하고 토픽을 <code>/stereo/left/image_raw/compressed</code> 로 고른다. 패널에는 QoS 설정이 없다 — Pi 의 <code>foxglove_bridge</code> 가 발행자의 QoS 에 맞춰 구독한다. 카메라 앞에서 손을 흔들어 영상이 움직이는지 본다.</p>
 <div class="callout note"><span class="ct">카메라 노드는 이 뒤의 모든 쪽에서 이 명령으로 띄운다</span>
 <p><code>ros2 launch rpi5_vision camera.launch.py</code> — C3 이후 쪽은 이 노드가 떠 있다고 전제한다. 카메라는 한 프로세스만 열 수 있으므로 호스트의 <code>rpicam</code> 명령을 쓸 때는 이 노드를 먼저 끝낸다(Ctrl-C).</p></div>
 <h3 id="s3-7">3-7. (선택) 좌표 트리에 연결되는가 <span class="tag cli">컨테이너</span></h3>
@@ -261,7 +261,7 @@ ros2 run tf2_ros tf2_echo base_link stereo_left_optical_link                    
   <li><label><input type="checkbox" data-key="c02-sensor-mode-selected"><span>노드 로그의 <code>Selected sensor format</code> 이 2304x1296 이다<span class="sub">§3-6</span></span></label></li>
   <li><label><input type="checkbox" data-key="c02-encoding-frameid"><span>인코딩이 <code>bgr8</code>, 프레임 id 가 <code>stereo_left_optical_link</code> 다<span class="sub">§3-6</span></span></label></li>
   <li><label><input type="checkbox" data-key="c02-focus-params"><span><code>ros2 param get</code> 으로 <code>AfMode</code> 0 과 <code>LensPosition</code> 값이 읽힌다<span class="sub">§3-6</span></span></label></li>
-  <li><label><input type="checkbox" data-key="c02-foxglove-image"><span>Foxglove Image 패널(Best Effort)에서 <code>/stereo/left/image_raw/compressed</code> 영상이 움직인다<span class="sub">§3-6</span></span></label></li>
+  <li><label><input type="checkbox" data-key="c02-foxglove-image"><span>Foxglove Image 패널에서 <code>/stereo/left/image_raw/compressed</code> 영상이 움직인다<span class="sub">§3-6</span></span></label></li>
 </ul>
 <p class="progress-line"></p>
 <div class="progress-bar"><span></span></div>
@@ -289,7 +289,7 @@ ros2 run tf2_ros tf2_echo base_link stereo_left_optical_link                    
 <details class="quiz"><summary>3. 노드를 네임스페이스 <code>stereo</code>, 이름 <code>left</code> 로 두는 이유는 무엇이고, 설정 파일에는 어떤 영향이 있는가.</summary>
   <div class="ans"><p><code>camera_ros</code> 는 노드의 전체 이름을 접두어로 토픽을 발행하므로 <code>stereo</code> · <code>left</code> 여야 <code>/stereo/left/image_raw</code> 가 된다 — 스테레오 한 쌍의 왼쪽이라는 구조가 이름에 드러난다. 파라미터 YAML 은 맨 위 키를 노드의 전체 이름과 맞춰 적용하므로 키도 <code>/stereo/left:</code> 여야 한다. 어긋나면 오류 표시 없이 무시된다.</p></div></details>
 <details class="quiz"><summary>4. Mac 의 Foxglove 가 압축 없는 영상을 받으면 왜 끊기는가. 해법은 무엇인가.</summary>
-  <div class="ans"><p>640 × 480 × 3 바이트 × 30 장 = 초당 약 27 MB 라 Wi-Fi 의 전송량을 넘는다. 노드가 직접 발행하는 <code>/stereo/left/image_raw/compressed</code>(JPEG)를 보면 10 ~ 20 배 줄어든다. Pi 안의 노드는 압축 없는 토픽을 그대로 쓴다.</p></div></details>
+  <div class="ans"><p>640 × 360 × 3 바이트 × 30 장 = 초당 약 21 MB 라 Wi-Fi 로 끊김 없이 보내기 어렵다. 노드가 직접 발행하는 <code>/stereo/left/image_raw/compressed</code>(JPEG)를 보면 10 ~ 20 배 줄어든다. Pi 안의 노드는 압축 없는 토픽을 그대로 쓴다.</p></div></details>
 <h2 id="next">다음</h2>
 <div class="callout tip"><span class="ct">여기까지 했으면</span>
 <ul>

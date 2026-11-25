@@ -65,7 +65,7 @@ uint8[] data              # step × height 바이트</code></pre>
 <tr><td>인코딩이 다를 때</td><td>변환하며 새 <code>cv::Mat</code> 을 만든다 — 사실상 복사</td><td>변환 + 복사</td></tr>
 <tr><td>쓰는 때</td><td>읽고 계산만 할 때(이 노드, C6 · C8 의 검출기)</td><td>그 위에 그릴 때(C6 의 그리기 노드)</td></tr>
 </tbody></table></div>
-<p>640 × 480 컬러 한 장은 0.9 MB 다. 30 fps 면 초당 27 MB 를 복사하느냐 마느냐가 CPU 몇 % 의 차이다. 카메라 인코딩이 <code>bgr8</code> 이므로 <code>toCvShare(msg, "bgr8")</code> 은 복사가 없다.</p>
+<p>640 × 360 컬러 한 장은 0.7 MB 다. 30 fps 면 초당 21 MB 를 복사하느냐 마느냐가 CPU 몇 % 의 차이다. 카메라 인코딩이 <code>bgr8</code> 이므로 <code>toCvShare(msg, "bgr8")</code> 은 복사가 없다.</p>
 <h3 id="s2-3">2-3. 출력 메시지에 입력의 header 를 복사한다</h3>
 <p><code>stamp</code> 는 촬영 시각이고 <code>frame_id</code> 는 좌표계 이름이다. 뒤의 노드는 "이 영상이 언제 어느 좌표계에서 찍혔는가"를 header 에서 읽는다. 처리 시각으로 바꾸면 로봇이 움직인 만큼 위치 계산이 어긋나고, <code>frame_id</code> 를 비우면 좌표 트리에 이어지지 않는다. 코드로는 한 줄이다.</p>
 <h3 id="s2-4">2-4. 전송 품질 설정과 큐 깊이</h3>
@@ -295,14 +295,14 @@ ros2 topic hz /stereo/left/image_proc             # 같거나 약간 낮아야 �
 ros2 topic list | grep image_proc            # /stereo/left/image_proc  /stereo/left/image_proc/compressed
 ros2 topic echo /stereo/left/image_proc --field header.frame_id --once   # stereo_left_optical_link (header 복사의 결과)
 ros2 topic echo /stereo/left/image_proc --field encoding --once          # bgr8</code></pre>
-<p>Foxglove 에 Image 패널을 하나 더 만들어 <code>/stereo/left/image_raw/compressed</code> 와 <code>/stereo/left/image_proc/compressed</code> 를 나란히 둔다(둘 다 Best Effort). 압축 토픽은 <code>image_transport</code> 가 자동으로 만든 것이다.</p>
+<p>Foxglove 에 Image 패널을 하나 더 만들어 <code>/stereo/left/image_raw/compressed</code> 와 <code>/stereo/left/image_proc/compressed</code> 를 나란히 둔다. 압축 토픽은 <code>image_transport</code> 가 자동으로 만든 것이다.</p>
 <p>재빌드 없이 처리 방식을 바꾼다.</p>
 <pre><code class="lang-bash">ros2 param set /image_proc_node mode contours
 ros2 param set /image_proc_node canny_low 30
 ros2 param set /image_proc_node scale 1.0
 ros2 param dump /image_proc_node               # 현재 값 전체</code></pre>
 <h3 id="s3-7">3-7. 처리 시간을 적는다</h3>
-<p>로그의 ms 값을 읽어 표를 채운다. 참고 범위는 640 × 480 입력, Pi 5, Release 빌드 기준이다. 크게 벗어나면 빌드 종류와 입력 해상도부터 본다.</p>
+<p>로그의 ms 값을 읽어 표를 채운다. 참고 범위는 640 × 360 입력, Pi 5, Release 빌드 기준이다. 크게 벗어나면 빌드 종류와 입력 해상도부터 본다.</p>
 <div class="tbl"><table class="compact fixed">
 <colgroup><col class="w18"><col class="w17"><col class="w17"><col class="w48"></colgroup>
 <thead><tr><th>mode</th><th>scale 1.0 (ms)</th><th>scale 0.5 (ms)</th><th>참고 범위(scale 1.0)</th></tr></thead>
@@ -337,7 +337,7 @@ ros2 param dump /image_proc_node               # 현재 값 전체</code></pre>
 <tr><td>fps 가 입력의 절반 아래</td><td>Debug 빌드, 또는 scale 1.0 에 contours</td><td>§3-5 의 Release 빌드. <code>build/rpi5_vision</code> 을 지우고 다시</td></tr>
 <tr><td><code>cv_bridge</code> 예외 로그</td><td>카메라 인코딩이 예상과 다르다</td><td><code>ros2 topic echo /stereo/left/image_raw --field encoding --once</code></td></tr>
 <tr><td>CMake 가 OpenCV 를 못 찾는다</td><td><code>libopencv-dev</code> 가 컨테이너에 없다</td><td>학습 단계 02 의 Dockerfile 2-B 블록 확인 뒤 이미지 재빌드</td></tr>
-<tr><td>Foxglove 에 처리 결과가 안 보인다</td><td>압축 없는 토픽을 골랐거나 QoS 가 Reliable</td><td><code>/stereo/left/image_proc/compressed</code> + Best Effort</td></tr>
+<tr><td>Foxglove 에 처리 결과가 안 보인다</td><td>압축 없는 토픽을 골랐다</td><td><code>/stereo/left/image_proc/compressed</code> 를 고른다</td></tr>
 </tbody></table></div>
 <h2 id="quiz">🤔 이해 확인</h2>
 <p>이 쪽에서 설명한 내용만으로 답할 수 있다. 답을 펼치기 전에 먼저 말로 답해 본다.</p>

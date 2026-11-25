@@ -68,8 +68,8 @@
 <tr><td>2304 × 1296</td><td>56 fps</td><td>전체 4608 × 2592</td><td><strong>이 가이드가 쓰는 모드.</strong> 전체 시야, 30 fps 가능</td></tr>
 <tr><td>4608 × 2592</td><td>14.35 fps</td><td>전체</td><td>30 fps 가 안 된다</td></tr>
 </tbody></table></div>
-<p>640 × 480 을 요청하면서 센서 모드를 지정하지 않으면 libcamera 가 모드를 자동으로 고른다. 그 모드가 1536 × 864 면 시야가 좁아지고 보정값(초점거리)이 1.5 배 달라진다. 그래서 <strong>항상 <code>2304:1296</code> 을 명시</strong>하고, 보정 촬영(C3)과 운용(C2)에 같은 모드를 쓴다.</p>
-<p>한 가지 더 있다. 센서 모드는 16:9 이고 출력 640 × 480 은 4:3 이다. 비율이 다르면 좌우가 잘려 수평 시야가 66° 보다 좁아진다. 실제 시야각은 C3 의 보정 결과가 알려 준다.</p>
+<p>640 × 360 을 요청하면서 센서 모드를 지정하지 않으면 libcamera 가 모드를 자동으로 고른다. 그 모드가 1536 × 864 면 시야가 좁아지고 보정값(초점거리)이 1.5 배 달라진다. 그래서 <strong>항상 <code>2304:1296</code> 을 명시</strong>하고, 보정 촬영(C3)과 운용(C2)에 같은 모드를 쓴다.</p>
+<p>한 가지 더 있다. 센서 모드는 16:9 다. 출력도 16:9(640 × 360)여야 좌우가 잘리지 않고 수평 시야 66° 를 다 쓴다. 4:3(640 × 480)으로 받으면 좌우가 잘려 시야가 좁아진다. 실제 시야각은 C3 의 보정 결과가 알려 준다.</p>
 <h3 id="s2-3">2-3. 초점은 수동으로 고정한다</h3>
 <p>Camera Module 3 는 자동초점 카메라다. 초점을 맞춘다는 것은 렌즈를 앞뒤로 움직인다는 뜻이고, 보정이 구하는 초점거리는 렌즈 위치에 따라 변한다. 자동초점을 켠 채 운용하면 보정값이 장면마다 달라진다.</p>
 <p>그래서 렌즈 위치를 한 값에 고정하고, 보정 촬영과 운용에 같은 값을 쓴다. 단위는 디옵터 = 1 ÷ 초점을 맞출 거리(m) 다.</p>
@@ -102,13 +102,13 @@ scp pi5:/tmp/test.jpg /tmp/ &amp;&amp; open /tmp/test.jpg</code></pre>
 <p>붉은 색감과 가장자리의 휨이 보이면 2-1 의 설명대로 정상이다.</p>
 <h3 id="s3-3">3-3. 센서 모드를 지정해 찍는다 <span class="tag pi">Pi 호스트</span></h3>
 <p><code>--mode 가로:세로:비트:P</code> 로 지정한다. 비트는 10, <code>P</code> 는 압축 저장 형식이다. 로그에서 선택된 모드를 확인한다.</p>
-<pre><code class="lang-bash">rpicam-still -n -t 1000 --width 640 --height 480 --mode 2304:1296:10:P -o /tmp/mode_test.jpg 2&gt;&amp;1 \
+<pre><code class="lang-bash">rpicam-still -n -t 1000 --width 640 --height 360 --mode 2304:1296:10:P -o /tmp/mode_test.jpg 2&gt;&amp;1 \
   | grep -i 'selected sensor format'
 #   ... Selected sensor format: 2304x1296-SRGGB10_1X10 - Selected CFE format: ...</code></pre>
 <p><code>2304x1296</code> 이 보이면 된다. 같은 명령에서 <code>--mode</code> 를 빼고 다시 실행해 어떤 모드가 자동으로 골라지는지도 본다. 다르게 나오면, 그 차이가 센서 모드를 명시하는 이유다.</p>
 <h3 id="s3-4">3-4. 초점을 고정해 찍는다 <span class="tag pi">Pi 호스트</span> <span class="tag mac">Mac</span></h3>
 <p>2 m 앞에 글자가 있는 물건을 두고 찍는다.</p>
-<pre><code class="lang-bash">rpicam-still -n -t 3000 --width 640 --height 480 --mode 2304:1296:10:P \
+<pre><code class="lang-bash">rpicam-still -n -t 3000 --width 640 --height 360 --mode 2304:1296:10:P \
   --autofocus-mode manual --lens-position 0.5 -o /tmp/focus_test.jpg
 # Mac
 scp pi5:/tmp/focus_test.jpg /tmp/ &amp;&amp; open /tmp/focus_test.jpg</code></pre>
@@ -144,8 +144,8 @@ scp pi5:/tmp/focus_test.jpg /tmp/ &amp;&amp; open /tmp/focus_test.jpg</code></pr
 </tbody></table></div>
 <h2 id="quiz">🤔 이해 확인</h2>
 <p>이 쪽에서 설명한 내용만으로 답할 수 있다. 답을 펼치기 전에 먼저 말로 답해 본다.</p>
-<details class="quiz"><summary>1. 출력 해상도 640 × 480 을 요청하면서 센서 모드를 따로 지정하는 이유는 무엇인가.</summary>
-  <div class="ans"><p>640 × 480 은 축소해 내보내는 크기일 뿐이고, 센서의 어느 영역을 읽을지는 센서 모드가 정한다. 지정하지 않으면 libcamera 가 자동으로 고르고, 중앙 2/3 만 읽는 1536 × 864 가 골라지면 시야가 좁아지고 보정값이 1.5 배 달라진다. 보정과 운용에 같은 모드(2304 × 1296)를 써야 보정값이 맞는다.</p></div></details>
+<details class="quiz"><summary>1. 출력 해상도 640 × 360 을 요청하면서 센서 모드를 따로 지정하는 이유는 무엇인가.</summary>
+  <div class="ans"><p>640 × 360 은 축소해 내보내는 크기일 뿐이고, 센서의 어느 영역을 읽을지는 센서 모드가 정한다. 지정하지 않으면 libcamera 가 자동으로 고르고, 중앙 2/3 만 읽는 1536 × 864 가 골라지면 시야가 좁아지고 보정값이 1.5 배 달라진다. 보정과 운용에 같은 모드(2304 × 1296)를 써야 보정값이 맞는다.</p></div></details>
 <details class="quiz"><summary>2. 렌즈 위치 0.5 는 무슨 뜻인가. 자동초점을 켠 채 운용하면 무엇이 문제인가.</summary>
   <div class="ans"><p>단위가 디옵터(1 ÷ 거리 m)라서 0.5 는 2 m 에 초점을 맞춘다는 뜻이다. 자동초점은 장면에 따라 렌즈를 움직이고, 렌즈가 움직이면 보정이 구한 초점거리가 달라진다. 그래서 보정 촬영과 운용에 같은 값으로 고정한다.</p></div></details>
 <details class="quiz"><summary>3. 사진 전체가 붉다. 무엇을 먼저 확인하는가.</summary>
