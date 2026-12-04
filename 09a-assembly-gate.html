@@ -84,7 +84,7 @@
   세팅 A   받침대 (바퀴 공중)     단계적 통전 -&gt; 전원 상실 시 EN LOW -&gt; 3V3 예산
                                   -&gt; 실물 MCU 로 기동 -&gt; 앞·좌우·IMU 기울임 -&gt; F20 실습 A
   세팅 B   바닥 · 정지            자 · 줄자 실측 표 -&gt; 세 곳 기입 -&gt; tf2_echo 대조
-  세팅 C   벽 정면 1 m · 정지     라이다 장착 방향 -&gt; scan_watch 정면 -&gt; 08d 채점표 · 척도 · 피치
+  세팅 C   벽 정면 1 m · 정지     라이다 장착 방향 -&gt; scan_watch 정면 -&gt; 08d 채점표 · 검산 · 피치
   세팅 D   주행 (2 m 선 + 회전)   안전 점검 -&gt; 회전 부호 -&gt; 워치독 정지 -&gt; 주행 캘리브레이션
                                   -&gt; EKF 효과 -&gt; 속도 상한 -&gt; F20 실습 B~E -&gt; 최종 전원 부하
   출구     책상                   --gate --expect N -&gt; 세 곳 일치 -&gt; INVENTORY -&gt; 커밋</code></pre>
@@ -97,7 +97,7 @@
         <tbody>
           <tr><td>HailoRT 버전 락(호스트 = 컨테이너)</td><td><a href="08c-hailo.html">08c</a></td><td>커널 드라이버와 라이브러리의 짝이다. 다시 볼 계기는 호스트 <code>apt full-upgrade</code>·커널 업데이트뿐이다. <code>/dev/hailo0</code> 의 major 는 부팅마다 <code>docker/majors.sh</code> 가 맞춘다(02 §2-3)</td></tr>
           <tr><td>카메라 내부 파라미터 <code>K</code> · <code>D</code>, INVENTORY 4절 "캘리브레이션" 5칸</td><td><a href="08-camera.html">08</a> §3-9</td><td>렌즈·센서·촬영 조건의 값이다. 어디에 달든 같다 — 단 <strong>촬영 조건이 그대로인지</strong>는 세팅 C 에서 한 줄로 본다</td></tr>
-          <tr><td>추적기 · 깊이 HEF · <code>hailo_depth</code> · Hailo 예산 판정</td><td>08d §3-2 · §3-4 · §3-5 · §3-7</td><td>모델과 연산 자원의 일이다. 장착 위치와 무관하다</td></tr>
+          <tr><td>추적기 · <code>stereo_depth</code>(좌우 위치차 계산) · CPU 예산 판정</td><td>08d §3-2 · §3-4 · §3-5 · §3-7</td><td>카메라 바와 연산 자원의 일이다. 카메라 바를 건드리지 않고 올렸다면 장착 위치와 무관하다</td></tr>
           <tr><td>라이다 <strong>센서 자체</strong> 검증 — 0° 방향, 각도가 커지는 방향, 거리 대조 3점</td><td>07 §3-9-1</td><td>라이다와 드라이버 사이의 일이다. 이 기록이 세팅 C 의 <strong>입력</strong>이 된다</td></tr>
           <tr><td>엔코더 CPR · 모터 부호 · 무부하 게인 · 사전충전 시상수 판정</td><td>fw-09 · fw-11 · fw-19</td><td>벤치에서 MEASURED 로 확정됐다. 세팅 A 는 그 값이 <strong>최종 배선에서도</strong> 같은지만 본다</td></tr>
           <tr><td>계약 v2(프레임·CRC·워치독 200 ms)의 정의, WT901 의 정지 바이어스·손 회전 적분 확인(IMU 는 WT901 하나 — <code>imu_primary: 0</code>)</td><td><a href="06a-mcu-protocol.html">06a</a> §4 · 06b §3-7</td><td>소프트웨어 규약이다. 조립으로 바뀌지 않는다</td></tr>
@@ -180,7 +180,7 @@
           <tr><td><strong>카메라는 가능한 한 높이</strong></td><td>지면 평면으로 거리를 구하는 방법 B 의 오차가 거리의 제곱에 비례하고 카메라 높이에 반비례한다(오차 ∝ d² / (fy · h_cam)) — 높이를 두 배로 하면 같은 거리에서 오차가 절반이다. 08d §2-5 의 표를 <strong>학습자가 정한 <code>h_cam</code> 으로 다시 계산</strong>해 "몇 m 까지의 거리값을 쓸 것인가"를 정한다</td><td><a href="08d-tracking-fusion.html">08d</a> §2-5, INVENTORY 4절 <code>h_cam</code> 행</td></tr>
           <tr><td><strong>시작 배치: 카메라 판을 라이다 바로 아래, 정면으로</strong></td><td>카메라 두 대(스테레오)를 고정한 판을 라이다 바로 아래 높이(약 0.5 m)에 정면을 보게 단다. 이 높이에서 세로 시야 41°(±20.5°)로 바닥은 약 1.34 m 앞부터 보이고(0.5 ÷ tan 20.5°), 키 1.7 m 사람의 전신은 약 3.2 m 앞부터 들어온다(계산값). 라이다 평면 아래의 낮은 장애물은 1 ~ 2 m 앞에서 보고 비용지도로 피해 가는 것이 카메라의 몫이다. 이것은 <strong>시작값</strong>이다 — 판의 숙임 각도를 바꿀 수 있게 만들고, 실제 영상을 보고 조절한다</td><td>INVENTORY 4절 "장착 정보"</td></tr>
           <tr><td><strong>라이다는 최상단, 카메라는 그 아래·앞쪽</strong></td><td>라이다가 360° 를 보려면 스캔 평면 위로 아무것도 올라오면 안 된다. 카메라 몸체·받침이 스캔 평면보다 높으면 앞쪽이 가려지고, 카메라가 라이다 뒤에 있으면 라이다 몸체가 화면에 들어온다</td><td>08d §3-1-1 조건 2</td></tr>
-          <tr><td><strong>강체 마운트</strong></td><td>두 센서의 상대 위치가 흔들리면 투영이 흔들리고, 그 위에서 맞추는 깊이 척도도 같이 흔들린다. 카메라의 FPC 케이블(얇은 띠 모양의 연성 케이블)도 고정해 케이블 무게로 카메라가 돌아가지 않게 한다</td><td>08d §3-1-1 조건 1</td></tr>
+          <tr><td><strong>강체 마운트</strong></td><td>두 센서의 상대 위치가 흔들리면 투영이 흔들리고, 그 투영으로 하는 스테레오 검산도 같이 흔들린다. 카메라의 FPC 케이블(얇은 띠 모양의 연성 케이블)도 고정해 케이블 무게로 카메라가 돌아가지 않게 한다</td><td>08d §3-1-1 조건 1</td></tr>
           <tr><td><strong>IMU 축을 REP-103 에 맞춘다</strong></td><td>x 가 앞, y 가 왼쪽, z 가 위. 물리적으로 맞추면 <code>imu_link</code> 의 <code>rpy</code> 가 0 으로 끝나고, 맞추지 못하면 그 <code>rpy</code> 로 돌려 보정한다. 펌웨어에는 WT901 의 축 재매핑 코드가 없다. 어느 쪽이든 <strong>세팅 A·D 에서 눈으로 확인한다</strong></td><td>REP-103, 06b §3-7</td></tr>
           <tr><td><strong>차체 가림 구간</strong></td><td>스캔에 자기 몸통이 찍히면 SLAM 은 그 몸통 점들을 "늘 같은 자리에 있는 벽"으로 처리한다. 가림이 있는지는 세팅 C 에서 보고, <strong>있으면 어떻게 버릴지 정한다</strong></td><td>07 §3-9-2</td></tr>
         </tbody>
@@ -211,7 +211,7 @@
           <tr><td>200 ms</td><td>MCU 명령 워치독 — 명령이 이만큼 끊기면 MCU 가 자동으로 바퀴를 멈춘다</td><td>계약 v2(<a href="06a-mcu-protocol.html">06a</a> §4)</td></tr>
           <tr><td>±1.5°</td><td>A1M8 의 Scan Field Flatness — 몸체를 수평으로 놓아도 스캔 면이 이만큼 기울 수 있다(3 m 에서 위아래 약 8 cm)</td><td>A1M8 데이터시트의 성능 표<sup class="fn"><a href="#fn-2" id="fnref-2">2</a></sup>(INVENTORY 3절 "스캔 면 기울기" 행)</td></tr>
           <tr><td>300 mA 필수선 / 500 mA 차단</td><td>Nucleo 3V3 레일에서 외부로 뽑아 쓸 수 있는 전류</td><td>UM2407 §7.4.1(<code>hardware/pinmap-h723.md</code> §6 B10)</td></tr>
-          <tr><td>n ≥ 30 · rms &lt; 0.15</td><td>깊이 척도 맞춤을 로그가 "안정"으로 표시하는 기준 — 08d 의 코드에 이미 들어 있는 값이다</td><td>08d §3-6 의 <code>calib ok</code> 로그</td></tr>
+          <tr><td>n ≥ 30 · |off| ≤ 0.5 px</td><td>라이다로 스테레오 값을 검산할 때의 기준 — 쌍 수의 하한과 오프셋 경고 값. 08d 의 코드에 기본값으로 들어 있다</td><td>08d §3-6 의 <code>check ok</code> 로그</td></tr>
         </tbody>
       </table></div>
       <p class="small">이 밖의 수치(폐합 오차 · <code>tf2_echo</code> 허용 폭 · 정지 거리 · <code>get_throttled</code> 의 기준 · 3V3 예산에서 학습자가 정할 상한)는 전부 <code>____</code> 다. 정한 뒤에는 <strong>근거를 같은 줄에</strong> 적는다 — 숫자만 남기면 몇 주 뒤에 그 숫자가 어디서 왔는지 아무도 모른다.</p>
@@ -431,7 +431,7 @@ ros2 topic echo /mcu/fault --once   # 지금 값이 왜 그 값인지 내 펌웨
           <tr><td><code>lidar_x / y / z</code></td><td><code>base_link</code> 원점(바퀴 축 중점, 축 높이)에서 라이다 <strong>회전축</strong>까지. z 는 바닥이 아니라 바퀴 축 높이 기준</td><td>벽이 실제보다 안쪽/바깥쪽에 그려짐</td></tr>
           <tr><td><code>lidar_yaw</code></td><td>라이다의 0° 방향과 로봇 정면의 각도 차. 0° 방향은 모델마다 다르므로 <strong>벽 실험</strong>(§3-4-1)으로 확정해 §3-4-1 에서 적는다</td><td><strong>지도가 전체적으로 회전</strong>해서 그려짐</td></tr>
           <tr><td><code>cam_x / y / z / pitch</code></td><td>카메라 판의 원점 = <strong>왼쪽</strong> 렌즈 중심까지. 아래로 기울였으면 pitch(판의 피치)가 + 값 — 다만 <strong>피치는 자로 재지 않는다</strong>(§3-4-7)</td><td>08b 검출 결과를 3D 로 올릴 때 방향이 틀림</td></tr>
-          <tr><td><code>cam_baseline</code></td><td>왼쪽 렌즈 중심에서 오른쪽 렌즈 중심까지. 판에 고정돼 있으므로 판을 만든 때 잰 값과 같아야 한다</td><td>오른쪽 카메라의 프레임이 실물과 어긋남 — 두 영상으로 거리를 재는 계산이 틀림</td></tr>
+          <tr><td><code>cam_baseline</code></td><td>왼쪽 렌즈 광학 중심에서 오른쪽 렌즈 광학 중심까지. 08s 스테레오 보정의 <code>|T|</code> 를 쓴다. 두 카메라가 바에 고정돼 있으므로 바를 바꾸지 않는 한 장착 뒤에도 같다 — 바를 바꾸면 08s 로 다시 구한다</td><td>오른쪽 카메라의 프레임이 실물과 어긋남 — 두 영상으로 거리를 재는 계산이 틀림</td></tr>
           <tr><td><code>imu_x / y / z</code></td><td>IMU 칩 중심까지. 칩의 축이 REP-103(x 앞, y 왼쪽, z 위)과 맞게 장착하거나 <code>imu_link</code> 의 <code>rpy</code> 로 돌린다(§3-2-6)</td><td>기울기 판정과 EKF 의 각속도 부호가 뒤집힌다</td></tr>
           <tr><td><code>base_length / width / height</code></td><td>몸통 외곽. Nav2 의 <code>robot_radius</code> 계산 근거(09)</td><td>코스트맵 부풀림이 틀려 벽에 긁히거나 통로를 못 지남</td></tr>
           <tr><td class="small">(여기서 더한 행) <code>wheel_width</code></td><td class="small">바퀴 하나의 폭. 접지점 중앙을 찾을 때 이미 쟀다</td><td class="small">xacro 의 바퀴 모형 두께. <code>--gate</code> 대상이라 비워 둘 수 없다</td></tr>
@@ -499,7 +499,7 @@ ros2 topic echo /mcu/fault --once   # 지금 값이 왜 그 값인지 내 펌웨
 &lt;xacro:property name="cam_x"            value="&lt;값&gt;"/&gt;  &lt;!-- MEASURED(&lt;날짜&gt;, 자) m --&gt;
 &lt;xacro:property name="cam_y"            value="&lt;값&gt;"/&gt;  &lt;!-- MEASURED(&lt;날짜&gt;, 자) m --&gt;
 &lt;xacro:property name="cam_z"            value="&lt;값&gt;"/&gt;  &lt;!-- MEASURED(&lt;날짜&gt;, 자) m, h_cam − 위에 적은 wheel_radius --&gt;
-&lt;xacro:property name="cam_baseline"     value="&lt;값&gt;"/&gt;  &lt;!-- MEASURED(&lt;날짜&gt;, 자) m, 두 렌즈 중심 사이 --&gt;
+&lt;xacro:property name="cam_baseline"     value="&lt;값&gt;"/&gt;  &lt;!-- MEASURED(&lt;날짜&gt;, 08s 스테레오 보정 |T|) m, 두 렌즈 광학 중심 사이 --&gt;
 &lt;xacro:property name="imu_x"            value="&lt;값&gt;"/&gt;  &lt;!-- MEASURED(&lt;날짜&gt;, 자) m --&gt;
 &lt;xacro:property name="imu_y"            value="&lt;값&gt;"/&gt;  &lt;!-- MEASURED(&lt;날짜&gt;, 자) m --&gt;
 &lt;xacro:property name="imu_z"            value="&lt;값&gt;"/&gt;  &lt;!-- MEASURED(&lt;날짜&gt;, 자) m --&gt;</code></pre>
@@ -621,19 +621,19 @@ probe 180 20      # 뒤</code></pre>
       </table></div>
       <p>이 표를 통과하면 TF 가 <em>두 센서로</em> 검증된 것이다. 세팅 B 에서 자로 잰 값이 여기서 처음으로 화면에 나타난다.</p>
 
-      <h4 id="s3-4-6">3-4-6. (08d §3-6·§3-7 에서) 척도가 안정한가 · 정확도 표를 다시 채운다</h4>
-      <p>투영이 바뀌었으므로 깊이 척도 맞춤을 한 번 다시 본다. 로컬라이저 로그에 <code>calib ok a=… b=… n≥30 rms&lt;0.15</code> 가 <strong>안정적으로</strong> 출력되는지 본다. 이 두 수치는 08d 의 코드에 이미 들어 있는 기준이지 학습자가 정하는 값이 아니다.</p>
-      <p>그 다음 08d §3-7 의 정확도 표를 <strong>최종 장착값으로</strong> 다시 채운다. 물체를 정면 0.5 / 1 / 2 / 3 m 에 두고(줄자는 라이다 회전축 기준), 세 종류로 나눈다.</p>
+      <h4 id="s3-4-6">3-4-6. (08d §3-6·§3-7 에서) 라이다 검산이 안정한가 · 정확도 표를 다시 채운다</h4>
+      <p>투영이 바뀌었으므로 라이다 검산을 한 번 다시 본다. 무늬 있는 표면이 스캔 평면에 걸리는 장면에서 로컬라이저 로그에 <code>check ok off=… sd=… n≥30</code> 이 <strong>안정적으로</strong> 출력되고 <code>|off|</code> 가 0.5 px 안인지 본다. 이 두 수치는 08d 의 코드에 기본값으로 들어 있는 기준이다. <code>off</code> 가 지그에서보다 커졌다면 최종 장착값(TF)부터 §3-4-5 의 채점표로 다시 본다.</p>
+      <p>그 다음 08d §3-7 의 정확도 표를 <strong>최종 장착값으로</strong> 다시 채운다. 물체를 정면 1 / 2 / 3 / 4 m 에 두고(줄자는 라이다 회전축 기준), 세 종류로 나눈다.</p>
       <ul>
-        <li>라이다 평면에 걸리는 것(사람·의자)</li>
-        <li>평면보다 낮은 것(낮은 상자)</li>
+        <li>라이다 평면에 걸리는 높은 것(사람·의자) — 두 센서가 다 잰다</li>
+        <li>평면보다 낮은 것(낮은 상자) — 카메라만 잰다</li>
         <li>바닥에 없는 것(탁자 위 컵)</li>
       </ul>
-      <p>특히 바뀌는 세 가지가 있다. 전부 <code>h_cam</code> 과 피치에 따라 달라지기 때문이다.</p>
+      <p>특히 바뀌는 세 가지가 있다. 장착 위치(<code>h_cam</code> · 피치 · 두 센서의 상대 위치)에 따라 달라지기 때문이다.</p>
       <ul>
-        <li><strong>B 열(지면 평면으로 구한 거리)</strong> 과 <strong>예측 σ</strong> — §2-5 의 식(오차 ∝ d² / (fy · h_cam))에 <em>최종</em> <code>h_cam</code> 을 넣어 다시 계산한다.</li>
+        <li><strong>지면 평면(B)으로 구한 거리</strong> 와 그 예측 σ (B 를 쓴다면) — 08d §2-5 의 식(오차 ∝ d² / (fy · h_cam))에 <em>최종</em> <code>h_cam</code> 을 넣어 다시 계산한다.</li>
         <li><strong><code>ground_max_range</code></strong> — B 오차 곡선에서 "학습자가 정한 허용치를 넘는 거리"가 그 값이다. INVENTORY 4절 그 행과 로컬라이저 파라미터 양쪽에 <code>MEASURED</code> 로.</li>
-        <li><strong><code>k_c</code></strong> — 로그의 <code>kC_meas</code> 가 깊이 지도 쪽의 실측 상대 오차다. 그 값을 파라미터로 되돌려 넣는다. 척도 두 방식(온라인 / 오프라인)의 실측 오차 비교 행도 같이 갱신한다.</li>
+        <li><strong><code>sigma_disp</code></strong> — 로그의 <code>sd</code> 가 라이다 검산이 낸 좌우 위치차의 흩어짐이다. 08d §3-7 의 검산 표를 다시 채우고 그 값을 파라미터로 되돌려 넣는다. 합친 값(F) 열과 A 열도 같이 갱신한다. 스테레오만의 값(S)은 카메라 바를 건드리지 않았다면 그대로다.</li>
       </ul>
 
       <h4 id="s3-4-7">3-4-7. (선택 · 08d §3-8 에서) 카메라 피치</h4>
@@ -881,10 +881,10 @@ echo "exit=$?"</code></pre>
           <span class="sub">판정 수단: Foxglove Image · 기동 로그의 <code>Selected sensor format</code> · §3-4-4 · 다르면 08 §3-9 로 돌아간다</span></span></label></li>
         <li><label><input type="checkbox" data-key="scan-overlay-passes-assembled"><span><strong>[C]</strong> <strong>경로 통과</strong> — 로봇에서 <code>/stereo/left/scan_overlay</code> 의 점이 벽 위에 <strong>수평선 한 줄</strong>로 찍히고 §3-4-5 표의 증상이 없다. 좌우 밀림은 카메라 yaw 와 <code>lidar_yaw</code> 를 <strong>따로</strong> 보고, 줄의 기울기는 판의 수평을 <strong>수평계로 재서</strong> 원인을 구분했다
           <span class="sub">판정 수단: Foxglove Image · 수평계 · §3-4-5 · 판이 수평인데도 기울면 남는 후보는 스캔 면 자체(±1.5°)이고 그 기울기는 잴 수 없다</span></span></label></li>
-        <li><label><input type="checkbox" data-key="depth-scale-calib-stable-assembled"><span><strong>[C]</strong> <strong>경로 통과</strong> — 최종 장착 뒤 로컬라이저 로그의 <code>calib ok</code> 가 n ≥ 30 · rms &lt; 0.15 로 안정적으로 출력된다
-          <span class="sub">판정 수단: 로그 · §3-4-6 · 이 두 수치는 08d 코드의 기준이지 학습자가 정하는 값이 아니다</span></span></label></li>
-        <li><label><input type="checkbox" data-key="accuracy-table-assembled"><span><strong>[C]</strong> <strong>경로 통과</strong> — 08d §3-7 의 정확도 표를 <strong>최종 장착값으로</strong> 다시 채웠다(특히 B 열 · 예측 σ). <code>k_c</code> 를 <code>kC_meas</code> 로 갱신하고 <code>ground_max_range</code> 를 INVENTORY 4절과 로컬라이저 파라미터에 MEASURED 로 넣었다
-          <span class="sub">판정 수단: 줄자 · 로그 · §3-4-6 · 세 값은 <code>h_cam</code> 과 피치에 따라 정해지므로 장착이 바뀌면 전부 바뀐다</span></span></label></li>
+        <li><label><input type="checkbox" data-key="depth-scale-calib-stable-assembled"><span><strong>[C]</strong> <strong>경로 통과</strong> — 최종 장착 뒤 로컬라이저 로그의 <code>check ok</code> 가 n ≥ 30 · |off| ≤ 0.5 px 로 안정적으로 출력된다
+          <span class="sub">판정 수단: 로그 · §3-4-6 · 이 두 수치는 08d 코드에 기본값으로 들어 있는 기준이다</span></span></label></li>
+        <li><label><input type="checkbox" data-key="accuracy-table-assembled"><span><strong>[C]</strong> <strong>경로 통과</strong> — 08d §3-7 의 정확도 표를 <strong>최종 장착값으로</strong> 다시 채웠다(특히 F · A 열과 검산 표). <code>sigma_disp</code> 를 로그의 <code>sd</code> 로 갱신하고, B 를 쓴다면 <code>ground_max_range</code> 를 INVENTORY 4절과 로컬라이저 파라미터에 MEASURED 로 넣었다
+          <span class="sub">판정 수단: 줄자 · 로그 · §3-4-6 · 이 값들은 장착 위치에 따라 정해지므로 장착이 바뀌면 바뀐다</span></span></label></li>
         <li><label><input type="checkbox" data-key="cam-pitch-calibrated"><span><strong>[C]</strong> <strong>경로 통과</strong> — <code>cam_pitch</code> 를 구해 xacro 와 INVENTORY 4절에 MEASURED 로 넣었고, <strong>어떻게 구했는지를 방법 낱말에 적었다</strong>(08d §3-8 의 스크립트로 / 각도기로)
           <span class="sub">판정 수단: 스크립트 출력 또는 각도기 · §3-4-7 · 사진은 08 §3-9 와 같은 촬영 조건으로</span></span></label></li>
       </ul>
@@ -972,7 +972,7 @@ echo "exit=$?"</code></pre>
       <div class="callout tip"><span class="ct">다음 행선지</span>
         <ul>
           <li><strong>번호순 다음은 <a href="09-slam-nav2.html">09</a> 다.</strong> 단 조건이 둘이다 — <code>./scripts/check_nominal.sh --gate --expect N</code> 이 exit 0 이고, <a href="fw-20a-route-gain-traction.html">fw-20a</a> ~ <a href="fw-20e-thresholds.html">fw-20e</a> 다섯 쪽의 체크리스트가 모두 100 % 다. 둘 중 하나라도 충족되지 않으면 09 의 SLAM 은 틀린 숫자 위에서 실행된다.</li>
-          <li><strong>08d 를 아직 하지 않았다면</strong> 세팅 C 의 08d 항목(채점표 · 척도 · 정확도 표 · 피치)을 비운 채 09 로 갈 수 있다 — 09 는 08 계열을 요구하지 않는다. 08d 를 끝내는 날 <strong>세팅 C 만 다시 한다</strong>(로봇을 벽 정면 1 m 에 다시 놓는 것이 전부다).</li>
+          <li><strong>08d 를 아직 하지 않았다면</strong> 세팅 C 의 08d 항목(채점표 · 검산 · 정확도 표 · 피치)을 비운 채 09 로 갈 수 있다 — 09 는 08 계열을 요구하지 않는다. 08d 를 끝내는 날 <strong>세팅 C 만 다시 한다</strong>(로봇을 벽 정면 1 m 에 다시 놓는 것이 전부다).</li>
           <li><strong>세팅 D 에서 펌웨어의 결함을 찾았다면</strong> → fw-20 으로 가서 고치고, 고친 내용에 해당하는 시험 행을 <a href="fw-19-bench-acceptance.html">fw-19</a> 의 표에 더한 뒤 돌아온다. 벤치에서 찾을 수 있었던 결함이면 fw-19 가 그 결함을 놓쳤다는 뜻이다.</li>
           <li><strong>주행 캘리브레이션을 다른 바닥에서 다시 하고 싶다면</strong> → §3-5-4 만 다시 한다. 그때 얻은 값이 다르면 <strong>그 차이가 이 로봇의 슬립</strong>이고, 어느 바닥의 값을 파일에 둘지는 어디서 운용할 것인가로 정한다.</li>
           <li>이 쪽에서 채운 값을 다 적었는가.

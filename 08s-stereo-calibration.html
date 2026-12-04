@@ -98,12 +98,13 @@
       <div class="tbl"><table class="compact fixed"><colgroup><col class="w15"><col class="w45"><col class="w40"></colgroup>
         <thead><tr><th>칸</th><th>뜻</th><th>읽는 쪽</th></tr></thead>
         <tbody>
-          <tr><td><code>k</code> · <code>d</code></td><td>정렬 전 원본 영상(<code>image_raw</code>)의 초점거리 · 중심 · 왜곡</td><td>08d 의 방위각 계산 등 원본 영상을 쓰는 노드. 이 쪽은 이 값을 바꾸지 않는다</td></tr>
-          <tr><td><code>r</code></td><td>정렬 회전. 한 대만 쓸 때는 단위행렬이다</td><td>정렬된 영상을 만드는 노드</td></tr>
+          <tr><td><code>k</code> · <code>d</code></td><td>정렬 전 원본 영상(<code>image_raw</code>)의 초점거리 · 중심 · 왜곡</td><td>원본 영상을 쓰는 노드(08d 의 <code>scan_overlay</code> 등)와 평행화 표를 만드는 노드. 이 쪽은 이 값을 바꾸지 않는다</td></tr>
+          <tr><td><code>r</code></td><td>정렬 회전. 한 대만 쓸 때는 단위행렬이다</td><td>정렬된 영상을 만드는 노드 — 08d 의 <code>stereo_depth</code> · <code>object_localizer</code></td></tr>
           <tr><td><code>p</code></td><td>정렬된 영상의 투영 행렬. 오른쪽의 <code>p[3]</code>(1행 4열)은 −fx′ × 기준선 [m] 이다</td><td>스테레오 깊이 계산. <code>p[3]</code> 로 시차를 거리로 바꾼다</td></tr>
         </tbody>
       </table></div>
-      <p>08d 의 노드는 <code>k</code> 만 읽으므로(<code>info.k[0]</code> · <code>k[2]</code> 등) 이 쪽에서 <code>r</code> · <code>p</code> 를 채워도 영향이 없다.</p>
+      <p>08d 의 <code>stereo_depth</code> 와 <code>object_localizer</code> 는 <code>k</code> · <code>d</code> · <code>r</code> · <code>p</code> 를 모두 읽는다. 이 쪽에서 <code>r</code> · <code>p</code> 를 채워야 08d 의 스테레오 거리가 동작한다.</p>
+      <p>정렬이 거리 계산에서 왜 먼저 필요한지는 <a href="ref-stereo-depth.html">부록 H</a> 2-3 에 그림으로 있다.</p>
 
       <h3>2-6. 한 칸의 길이가 이번에는 결과를 바꾼다</h3>
       <p>08 §3-9 에서는 한 칸의 길이(<code>--square</code>)가 <code>K</code> · <code>D</code> 에 영향이 없었다. <code>T</code> 는 다르다 — 보드 좌표의 단위가 그대로 <code>T</code> 의 단위가 되므로, <code>--square</code> 가 1 % 틀리면 |T| 와 그로 계산하는 모든 거리가 1 % 틀린다. 그래서 한 칸 길이는 자로 10칸 폭을 재서 구한다(3-2). 이 값이 맞는지는 3-7 에서 |T| 를 자로 잰 렌즈 간격과 비교해 확인한다.</p>
@@ -139,17 +140,17 @@ ros2 topic hz /stereo/right/image_raw     # 약 30 Hz</code></pre>
 
       <p><strong>녹화 1 — 모니터 보드</strong></p>
       <pre><code class="lang-bash">cd ~/ros2_rpi5
-open "scripts/calib_checkerboard.html?pitch=0.31146&amp;cols=9&amp;rows=6"</code></pre>
+open "scripts/camera/calib_checkerboard.html?pitch=0.31146&amp;cols=9&amp;rows=6"</code></pre>
       <p>창을 27인치 모니터로 옮기고 확대 100% 에서 <code>F</code> 로 전체 화면을 켠다. <strong>전체 화면인 상태에서</strong> <code>I</code> 키로 안내 상자를 띄워 한 칸의 픽셀 수와 mm 를 읽는다 — 전체 화면이면 120 px = 37.375 mm 다. 창 상태로 두면 탭 · 주소창만큼 화면이 낮아져 110 px = 34.26 mm 로 그려진다(2026-11-23 실측). 읽은 값은 자로 몇 칸 폭을 재서 확인한다.</p>
 
-      <p><strong>녹화 2 — 휴대폰 보드</strong> (iPhone 13 Pro Max 기준. 다른 기종은 주소에 <code>?ppi=</code> 를 준다)</p>
+      <p><strong>녹화 2 — 휴대폰 · iPad 보드</strong> (페이지가 화면 서명 — CSS 짧은변 × 긴변 @ devicePixelRatio — 으로 기종을 찾아 픽셀 간격을 정한다. 표에 없거나 같은 서명의 기종이 여럿이면 자로 잰 보드 폭을 안내 상자에 넣는다)</p>
       <pre><code class="lang-bash"># Mac — serve the page on the local network (the phone must be on the same Wi-Fi)
-cd ~/ros2_rpi5/scripts &amp;&amp; python3 -m http.server 8000
+cd ~/ros2_rpi5/scripts/camera &amp;&amp; python3 -m http.server 8000
 ipconfig getifaddr en0          # the Mac's address, e.g. 192.168.0.29</code></pre>
       <ol>
         <li>휴대폰 Safari 에서 <code>http://&lt;Mac 주소&gt;:8000/calib_checkerboard_phone.html</code> 을 연다. 고친 뒤 다시 열 때는 끝에 <code>?v=2</code> 처럼 붙여 Safari 가 옛 파일을 쓰지 않게 한다.</li>
         <li>휴대폰을 가로로 돌리고, 밝기를 최대로, 자동 잠금을 끈다. 화면을 한 번 누르면 안내 상자가 사라진다.</li>
-        <li>칸이 정사각형인지 본다. 안내 상자에 한 칸의 픽셀 수와 계산한 mm 가 나온다 — Safari 주소창이 보이는 상태와 "홈 화면에 추가"로 연 전체 화면은 칸 크기가 다르다. <strong>녹화할 상태 그대로 자로 8칸 전체 폭을 재서 8 로 나눈 값</strong>을 3-7 의 <code>--square</code> 에 넣는다(2026-11-23: Safari 상태 7.88 mm).</li>
+        <li>칸이 정사각형인지 본다. 안내 상자에 한 칸의 픽셀 수와 계산한 mm 가 나온다 — Safari 주소창이 보이는 상태와 "홈 화면에 추가"로 연 전체 화면은 칸 크기가 다르다. <strong>녹화할 상태 그대로 자로 8칸 전체 폭을 재서</strong> 안내 상자의 입력란에 넣고 저장한다 — 그 화면의 픽셀 간격이 실측값으로 바뀌고(기종 표 값과의 차이도 나온다), 안내 상자의 <code>--square</code> 를 3-7 에 넣는다(2026-11-23: Safari 상태 7.88 mm).</li>
       </ol>
       <p>휴대폰 보드는 작아서 카메라에서 약 <strong>0.2 ~ 0.4 m</strong> 안에서 움직여야 영상 속 칸이 14 px 이상이 된다. 초점(1 m 고정)이 선명한 범위보다 가까워 코너가 조금 흐리지만, 2026-11-23 녹화에서 stereo RMS 0.348 px 로 기준 안이었다. 이 크기의 칸에서는 코너를 다듬는 창이 칸보다 크면 위치가 틀어지므로, 계산 스크립트는 창을 영상 속 칸 크기의 약 1/3 로 자동으로 정한다.</p>
 
@@ -273,34 +274,34 @@ python3 /ros2_ws/record_stereo_frames.py
       <p>짝 수가 약 1800(30 fps × 60 s)에 가까워야 한다. <code>unmatched</code> 가 짝 수에 견줄 만큼 크면 동기가 잡히지 않은 것이다 — 3-1 의 <code>SyncReady</code> 를 다시 본다. 마지막 줄의 중앙값 · 최대값은 INVENTORY 4절 "두 카메라 촬영 시각 차" 행의 <code>2304:1296</code> 재측정 칸에 적는다.</p>
 
       <h3>3-4. Mac 으로 복사한다 <span class="tag mac">Mac</span></h3>
-      <p>녹화 하나가 약 3600장이다. <code>scp</code> 는 파일마다 왕복해서 느리므로(2026-11-23 Wi-Fi 에서 10분에 약 900장), <code>scripts/fetch_calib.sh</code> 가 Pi 에서 폴더를 하나로 묶어 한 번에 보내고 Mac 에서 푼다(같은 날 약 3분 30초). 받은 장수가 Pi 의 장수와 같은지도 확인한다.</p>
+      <p>녹화 하나가 약 3600장이다. <code>scp</code> 는 파일마다 왕복해서 느리므로(2026-11-23 Wi-Fi 에서 10분에 약 900장), <code>scripts/camera/fetch_calib.sh</code> 가 Pi 에서 폴더를 하나로 묶어 한 번에 보내고 Mac 에서 푼다(같은 날 약 3분 30초). 받은 장수가 Pi 의 장수와 같은지도 확인한다.</p>
       <pre><code class="lang-bash">cd ~/ros2_rpi5
-./scripts/fetch_calib.sh calib_stereo_k      # recording 1 -> calib_stereo_k/all
-./scripts/fetch_calib.sh calib_stereo        # recording 2 -> calib_stereo/all
+./scripts/camera/fetch_calib.sh calib_stereo_k      # recording 1 -> calib_stereo_k/all
+./scripts/camera/fetch_calib.sh calib_stereo        # recording 2 -> calib_stereo/all
 #   ✓ left ____ · right ____ (Pi: ____) · ____M in ____ s
-#   another ssh alias:  PI_HOST=pi3 ./scripts/fetch_calib.sh calib_stereo</code></pre>
+#   another ssh alias:  PI_HOST=pi3 ./scripts/camera/fetch_calib.sh calib_stereo</code></pre>
       <p class="small">압축(<code>COMPRESS=gzip</code> 또는 <code>zstd</code>)도 고를 수 있지만 기본은 끔이다. 프레임이 이미 JPEG 라 다시 압축해도 약 4 % 만 준다(213 MB 녹화, gzip -1, 2026-11-23). 받을 폴더가 이미 있으면 덮어쓰지 않고 멈춘다 — 앞 녹화를 다른 이름으로 옮긴 뒤 받는다.</p>
 
       <h3>3-5. 카메라별 K · D 를 구한다 <span class="tag mac">Mac</span></h3>
       <p>녹화 1 로 한다. 08 §3-9 7 · 8번의 스크립트를 왼쪽 · 오른쪽에 한 번씩 쓴다. 모니터 보드가 9×6 이므로 <code>--cols 9 --rows 6</code>, <code>--square</code> 는 3-2 에서 읽고 자로 확인한 값이다.</p>
       <pre><code class="lang-bash">cd ~/ros2_rpi5
 # left
-python3 scripts/pick_calib_frames.py --src calib_stereo_k/all/left --dst calib_stereo_k/mono_left --cols 9 --rows 6
-python3 scripts/calibrate_camera.py --images 'calib_stereo_k/mono_left/*.jpg' --cols 9 --rows 6 --square ____ \
+~/.venvs/calib/bin/python scripts/camera/pick_calib_frames.py --src calib_stereo_k/all/left --dst calib_stereo_k/mono_left --cols 9 --rows 6
+~/.venvs/calib/bin/python scripts/camera/calibrate_camera.py --images 'calib_stereo_k/mono_left/*.jpg' --cols 9 --rows 6 --square ____ \
     --out ros2_ws/src/rpi5_bringup/config/camera_info.yaml
 # right
-python3 scripts/pick_calib_frames.py --src calib_stereo_k/all/right --dst calib_stereo_k/mono_right --cols 9 --rows 6
-python3 scripts/calibrate_camera.py --images 'calib_stereo_k/mono_right/*.jpg' --cols 9 --rows 6 --square ____ \
+~/.venvs/calib/bin/python scripts/camera/pick_calib_frames.py --src calib_stereo_k/all/right --dst calib_stereo_k/mono_right --cols 9 --rows 6
+~/.venvs/calib/bin/python scripts/camera/calibrate_camera.py --images 'calib_stereo_k/mono_right/*.jpg' --cols 9 --rows 6 --square ____ \
     --out ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml</code></pre>
       <p>각각 고른 프레임 20장 이상, RMS 재투영 오차 0.5 px 이하를 본다. 판정과 시야각 읽는 법은 08 §3-9 의 "계산 결과를 읽는 법"과 같다(<code>2304x1296</code> 모드이므로 수평 시야각 약 66°). 두 카메라는 같은 모델이라 fx 가 서로 몇 % 안에서 비슷해야 한다. 스크립트가 단계마다 하는 일은 <a href="ref-calib.html">부록 G</a> 에 그림으로 풀었다.</p>
 
       <h3>3-6. 두 쪽 모두 멈춰 있던 짝을 고른다 <span class="tag mac">Mac</span></h3>
-      <p>녹화 2 로 한다. 아래 스크립트를 <code>scripts/pick_stereo_pairs.py</code> 로 저장해 실행한다. 휴대폰 보드는 영상에서 차지하는 범위가 작아 자세 사이의 차이도 작게 계산되므로, 자세 차이 하한을 기본 0.08 대신 <code>--min-diff 0.04</code> 로 준다(2026-11-23: 0.08 이면 8쌍, 0.04 면 36쌍). 고르는 기준은 08 §3-9 7번과 같고, 두 가지가 더해진다 — 보드가 <strong>두 영상 모두</strong>에서 검출되고 <strong>두 영상 모두</strong> 멈춰 있어야 하며, 코너 번호의 방향이 두 영상에서 같아야 한다(2-3).</p>
+      <p>녹화 2 로 한다. 아래 스크립트를 <code>scripts/camera/pick_stereo_pairs.py</code> 로 저장해 실행한다. 휴대폰 보드는 영상에서 차지하는 범위가 작아 자세 사이의 차이도 작게 계산되므로, 자세 차이 하한을 기본 0.08 대신 <code>--min-diff 0.04</code> 로 준다(2026-11-23: 0.08 이면 8쌍, 0.04 면 36쌍). 고르는 기준은 08 §3-9 7번과 같고, 두 가지가 더해진다 — 보드가 <strong>두 영상 모두</strong>에서 검출되고 <strong>두 영상 모두</strong> 멈춰 있어야 하며, 코너 번호의 방향이 두 영상에서 같아야 한다(2-3).</p>
       <pre><code class="lang-python">#!/usr/bin/env python3
 """pick_stereo_pairs.py — pick left/right pairs for stereo calibration from a synced recording (08s §3-6).
 
 On the Mac:
-    python3 scripts/pick_stereo_pairs.py --src calib_stereo/all --dst calib_stereo/pairs --cols 9 --rows 6
+    ~/.venvs/calib/bin/python scripts/camera/pick_stereo_pairs.py --src calib_stereo/all --dst calib_stereo/pairs --cols 9 --rows 6
 
   A pair is kept when (1) the board is found in both images, (2) both images are still
   (mean corner motion vs. the previous pair &lt;= max-move px on each side), (3) the corner order
@@ -399,17 +400,17 @@ def main():
 
 if __name__ == '__main__':
     main()</code></pre>
-      <pre><code class="lang-bash">python3 scripts/pick_stereo_pairs.py --src calib_stereo/all --dst calib_stereo/pairs --cols 7 --rows 4 --min-diff 0.04
+      <pre><code class="lang-bash">~/.venvs/calib/bin/python scripts/camera/pick_stereo_pairs.py --src calib_stereo/all --dst calib_stereo/pairs --cols 7 --rows 4 --min-diff 0.04
 #   pairs ____ / board in both ____ / order flipped ____ / still ____ / picked ____ -> calib_stereo/pairs</code></pre>
       <p><code>picked</code> 가 20 이상이어야 한다. <code>order flipped</code> 는 0 이어야 정상이다 — 0 이 아니면 체커보드가 9×6 으로 떠 있는지(3-2) 본다. <code>board in both</code> 가 적으면 보드가 한쪽 화면 밖으로 나간 프레임이 많은 것이다 — 3-3 의 마지막 요령대로 다시 녹화한다.</p>
 
       <h3>3-7. R · T 와 정렬값을 계산한다 <span class="tag mac">Mac</span></h3>
-      <p>아래 스크립트를 <code>scripts/stereo_calibrate.py</code> 로 저장해 실행한다. 3-5 의 두 파일에서 <code>K</code> · <code>D</code> 를 읽어 고정하고, <code>R</code> · <code>T</code> 를 구한 뒤 정렬값 <code>R</code> · <code>P</code> 를 같은 두 파일에 써 넣는다.</p>
+      <p>아래 스크립트를 <code>scripts/camera/stereo_calibrate.py</code> 로 저장해 실행한다. 3-5 의 두 파일에서 <code>K</code> · <code>D</code> 를 읽어 고정하고, <code>R</code> · <code>T</code> 를 구한 뒤 정렬값 <code>R</code> · <code>P</code> 를 같은 두 파일에 써 넣는다.</p>
       <pre><code class="lang-python">#!/usr/bin/env python3
 """stereo_calibrate.py — R and T between the two cameras on the bar, plus rectification (08s §3-8).
 
 On the Mac:
-    python3 scripts/stereo_calibrate.py --pairs calib_stereo/pairs --cols 9 --rows 6 --square 0.0xxx \
+    ~/.venvs/calib/bin/python scripts/camera/stereo_calibrate.py --pairs calib_stereo/pairs --cols 9 --rows 6 --square 0.0xxx \
         --left ros2_ws/src/rpi5_bringup/config/camera_info.yaml \
         --right ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml
 
@@ -417,7 +418,7 @@ On the Mac:
   keeps them fixed, and solves only R and T. Then it writes R (rectification) and P (projection)
   back into the same two files. K and D are left unchanged.
 
-    python3 scripts/stereo_calibrate.py --pairs calib_stereo/pairs --cols 9 --rows 6 --check \
+    ~/.venvs/calib/bin/python scripts/camera/stereo_calibrate.py --pairs calib_stereo/pairs --cols 9 --rows 6 --check \
         --left ... --right ...
   --check changes nothing: it rectifies new pairs with the saved files and reports the row error.
 """
@@ -550,7 +551,7 @@ def main():
 
 if __name__ == '__main__':
     main()</code></pre>
-      <pre><code class="lang-bash">python3 scripts/stereo_calibrate.py --pairs calib_stereo/pairs --cols 7 --rows 4 --square ____ \
+      <pre><code class="lang-bash">~/.venvs/calib/bin/python scripts/camera/stereo_calibrate.py --pairs calib_stereo/pairs --cols 7 --rows 4 --square ____ \
     --left ros2_ws/src/rpi5_bringup/config/camera_info.yaml \
     --right ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml</code></pre>
       <div class="callout why"><span class="ct">결과를 읽는 법</span>
@@ -562,6 +563,7 @@ if __name__ == '__main__':
           <li><strong>row error after rectification</strong> — 평균 0.5 px 미만이면 통과다. 이 값이 3-9 의 확인 기준이 된다.</li>
           <li><strong>right P[0,3]</strong> — −fx′ × |T| 이다. 음수이고 크기가 fx 와 |T|[m] 의 곱에 가까워야 한다.</li>
         </ul>
+        <p>이 값들로 거리를 계산하는 과정(거리 식 → P 행렬 → 정렬 → R · T → K · D)은 <a href="ref-stereo-depth.html">부록 H</a> 에 그림으로 풀었다.</p>
       </div>
 
       <h3>3-8. Pi 에 배포하고 두 camera_info 를 확인한다 <span class="tag cli">컨테이너</span></h3>
@@ -579,12 +581,12 @@ ros2 topic echo /stereo/right/camera_info --once --field p
 
       <h3>3-9. 섀시에 단 뒤 다시 구하고, 그 뒤로는 보드 없이 확인한다 <span class="tag asm">조립 후</span></h3>
       <p><strong>섀시에 단 직후 — R · T 를 다시 구한다.</strong> 바를 섀시에 조이고 FPC 케이블을 바 쪽에서 한 번 고정한다(케이블이 흔들려도 렌즈 블록까지 힘이 가지 않게). 로봇을 움직이지 않게 두고 녹화 2 만 다시 한다 — 3-1 · 3-3(녹화 2) · 3-4 · 3-6 · 3-7 · 3-8. <code>K</code> · <code>D</code> 는 그대로 쓰므로 녹화 1 과 3-5 는 건너뛴다. 바의 기울기 · 위치는 이와 별개로 <a href="09a-assembly-gate.html">09a</a> 에서 URDF 에 넣는다.</p>
-      <p><strong>그 뒤로 — 보드 없이 확인한다.</strong> 정비하거나 케이블 · 카메라를 만진 뒤에 한다. 무늬가 있는 아무 장면(벽, 천장, 방)을 향한 채 로봇을 두고 3-1 · 3-3 대로 10 ~ 20초 녹화해 Mac 으로 가져온다(3-4). 아래 스크립트를 <code>scripts/stereo_row_check.py</code> 로 저장해 실행한다. 두 영상에서 같은 점(특징점)을 찾아 저장된 <code>R</code> · <code>P</code> 로 정렬하고, 몇 행 어긋나는지 본다.</p>
+      <p><strong>그 뒤로 — 보드 없이 확인한다.</strong> 정비하거나 케이블 · 카메라를 만진 뒤에 한다. 무늬가 있는 아무 장면(벽, 천장, 방)을 향한 채 로봇을 두고 3-1 · 3-3 대로 10 ~ 20초 녹화해 Mac 으로 가져온다(3-4). 아래 스크립트를 <code>scripts/camera/stereo_row_check.py</code> 로 저장해 실행한다. 두 영상에서 같은 점(특징점)을 찾아 저장된 <code>R</code> · <code>P</code> 로 정렬하고, 몇 행 어긋나는지 본다.</p>
       <pre><code class="lang-python">#!/usr/bin/env python3
 """stereo_row_check.py — check the stereo calibration without a board (08s).
 
 On the Mac, after a short synced recording of any textured scene (record_stereo_frames.py):
-    python3 scripts/stereo_row_check.py --src calib_stereo/all \
+    ~/.venvs/calib/bin/python scripts/camera/stereo_row_check.py --src calib_stereo/all \
         --left ros2_ws/src/rpi5_bringup/config/camera_info.yaml \
         --right ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml
 
@@ -663,7 +665,7 @@ def main():
 
 if __name__ == '__main__':
     main()</code></pre>
-      <pre><code class="lang-bash">python3 scripts/stereo_row_check.py --src calib_stereo/all \
+      <pre><code class="lang-bash">~/.venvs/calib/bin/python scripts/camera/stereo_row_check.py --src calib_stereo/all \
     --left ros2_ws/src/rpi5_bringup/config/camera_info.yaml \
     --right ros2_ws/src/rpi5_bringup/config/camera_info_right.yaml
 #   ____ pairs, row offset median ____ px (10-90 %: ____ .. ____), about ____ deg

@@ -26,8 +26,8 @@
     { id: '08b', file: '08b-yolo.html', num: '08b', title: 'YOLO 객체 검출', group: 'main' },
     { id: '08c', file: '08c-hailo.html', num: '08c', title: 'Hailo-8 가속 (C++)', group: 'main' },
     { id: '08c-1', file: '08c-1-hailo-python.html', num: '08c-1', title: 'Hailo-8 가속 — Python 판(선택)', group: 'main', optional: true },
-    { id: '08d', file: '08d-tracking-fusion.html', num: '08d', title: '객체 추적과 거리 추정 — 융합', group: 'main' },
-    { id: '08d-1', file: '08d-1-tracking-fusion-python.html', num: '08d-1', title: '추적과 거리 추정 — Python 깊이 노드판(선택)', group: 'main', optional: true },
+    { id: '08d', file: '08d-tracking-fusion.html', num: '08d', title: '객체 추적과 거리 추정 — 스테레오·라이다 융합', group: 'main' },
+    { id: '08d-1', file: '08d-1-tracking-fusion-python.html', num: '08d-1', title: '추적과 거리 추정 — 이전 판(카메라 한 대 · 깊이 모델, 기록)', group: 'main', optional: true },
     // 06b 는 번호로는 06 의 짝이지만 선행이 펌웨어 F19 라서 08d 뒤(09 앞)에 둔다 — 이전/다음이 하는 순서를 따른다.
     { id: '06b', file: '06b-bench-integration.html', num: '06b', title: '실물 MCU 벤치 통합', group: 'main' },
     { id: '09a', file: '09a-assembly-gate.html', num: '09a', title: '조립·실측 관문', group: 'main' },
@@ -99,7 +99,8 @@
     { id: 'ref-abbr', file: 'ref-abbr.html', num: 'D', title: '약어 모음 — 본편 · 펌웨어', group: 'ref' },
     { id: 'ref-abbr-lidar', file: 'ref-abbr-lidar.html', num: 'E', title: '약어 모음 — 라이다 L 쪽', group: 'ref' },
     { id: 'ref-tf-topic', file: 'ref-tf-topic.html', num: 'F', title: '토픽과 TF', group: 'ref' },
-    { id: 'ref-calib', file: 'ref-calib.html', num: 'G', title: '캘리브레이션 스크립트', group: 'ref' }
+    { id: 'ref-calib', file: 'ref-calib.html', num: 'G', title: '캘리브레이션 스크립트', group: 'ref' },
+    { id: 'ref-stereo-depth', file: 'ref-stereo-depth.html', num: 'H', title: '스테레오 거리 계산', group: 'ref' }
   ];
 
   // 그룹: 배열 순서 = 사이드바에 그리는 순서. 이전/다음은 그룹 경계를 넘지 않는다.
@@ -202,6 +203,16 @@
     // 08d: 깊이 노드 hailo_depth 가 C++ 로 바뀌었다(2026-11-03). Python 판은 08d-1 로 복사됐고 data-key 를 그대로 갖는다.
     //   언어에 매인 항목은 가짜 백엔드 확인(cp6) 하나다. 나머지 키는 08d 에 그대로 남는다.
     '08d:cp6': '08d-1:cp6',
+    // 08d: 카메라가 두 대가 되어 거리 방법을 스테레오로 바꿨다(2026-11-27). 깊이 모델 · 척도 맞춤 항목은 이전 판의 기록인 08d-1 에 같은 키로 남아 있다.
+    '08d:cp4': '08d-1:cp4',
+    '08d:cp5': '08d-1:cp5',
+    '08d:cp7': '08d-1:cp7',
+    '08d:cp8': '08d-1:cp8',
+    '08d:cp11': '08d-1:cp11',
+    '08d:cp12': '08d-1:cp12',
+    '08d:cp13': '08d-1:cp13',
+    '08d:cp14': '08d-1:cp14',
+    '08d:cp15': '08d-1:cp15',
     // 10a: 경사 대응을 별도 쪽(10a)으로 뗐다(2026-11-16). 평지에서만 시험할 수 있어서다. 키는 그대로 두고 쪽만 바뀐다.
     '07:slope-floor-hit': '10a:slope-floor-hit',
     '09b:slope-core-pass': '10a:slope-core-pass',

@@ -15,7 +15,7 @@
 
       <p class="kicker">부록 G · 캘리브레이션 스크립트</p>
       <h1>calibrate_camera.py — 체커보드 사진에서 camera_info.yaml 까지</h1>
-      <p class="lead"><code>scripts/calibrate_camera.py</code> 는 체커보드를 찍은 사진 여러 장을 읽는다. 그 사진으로 이 카메라가 3D 공간의 점을 몇 번째 픽셀에 찍는지 정하는 숫자(<code>K</code> · <code>D</code>)를 계산한다.
+      <p class="lead"><code>scripts/camera/calibrate_camera.py</code> 는 체커보드를 찍은 사진 여러 장을 읽는다. 그 사진으로 이 카메라가 3D 공간의 점을 몇 번째 픽셀에 찍는지 정하는 숫자(<code>K</code> · <code>D</code>)를 계산한다.
       결과는 ROS 가 읽는 설정 파일 <code>camera_info.yaml</code> 로 저장한다(YAML = "이름: 값" 줄로 적는 텍스트 형식).
       이 쪽은 OpenCV(영상 처리 함수 모음, 1절 표)와 영상 처리를 처음 보는 사람을 기준으로, 프로그램이 한 줄씩 무엇을 받아 무엇을 내는지를 그림으로 따라간다.
       그림의 숫자는 모두 2026-11-23 에 녹화한 왼쪽 카메라 프레임 38장(내부 코너 9 × 6)으로 이 스크립트를 실제로 돌려 얻은 값이다.</p>
@@ -31,9 +31,9 @@
       </div>
 
       <div class="meta">
-        <div><span class="k">다루는 코드</span><code>scripts/calibrate_camera.py</code> (98줄). <a href="08-camera.html">08</a> §3-9 에 실린 코드와 같다. <a href="c-03-calibration.html">C3</a> 의 코드는 이전 판이라 창 크기를 자동으로 정하는 <code>subpix_window</code> 가 없다</div>
+        <div><span class="k">다루는 코드</span><code>scripts/camera/calibrate_camera.py</code> (98줄). <a href="08-camera.html">08</a> §3-9 에 실린 코드와 같다. <a href="c-03-calibration.html">C3</a> 의 코드는 이전 판이라 창 크기를 자동으로 정하는 <code>subpix_window</code> 가 없다</div>
         <div><span class="k">쓰는 곳</span><a href="08-camera.html">08</a> §3-9 8번(한 카메라), <a href="08s-stereo-calibration.html">08s</a> 3-5(좌우 카메라 각각)</div>
-        <div><span class="k">수행 환경</span><span class="tag mac">Mac</span> <code>pip install opencv-python numpy pyyaml</code> 뒤 <code>python3</code> 로 실행. Pi 나 ROS 가 필요 없다</div>
+        <div><span class="k">수행 환경</span><span class="tag mac">Mac</span> 가상 환경 <code>~/.venvs/calib</code>(opencv-python · numpy · pyyaml, 08 §3-9 7번에서 만든다)의 <code>~/.venvs/calib/bin/python</code> 으로 실행. Pi 나 ROS 가 필요 없다</div>
       </div>
 
       <h2>1. 개요 — 프로그램이 하는 일</h2>
@@ -56,12 +56,12 @@
         <li><strong>계산과 저장</strong> — 쌓인 3D ↔ 2D 짝 전부를 가장 잘 설명하는 <code>K</code> · <code>D</code> 를 구해 YAML 파일로 쓴다.</li>
       </ul>
       <p><img src="image/ref-calib-flow.svg" alt="calibrate_camera.py 의 열 단계: objp 만들기, 사진마다 읽기 · 회색 변환 · 코너 찾기 · 창 크기 · 정밀화 · 쌓기, 장수 검사, calibrateCamera, YAML 저장. 단계마다 배열 모양과 실측 값" style="width:100%;height:auto"></p>
-      <p>이하 2절은 이 그림의 ① ~ ⑩ 을 차례로 하나씩 연다. 각 절의 코드는 <code>scripts/calibrate_camera.py</code> 에서 그 단계에 해당하는 줄만 옮긴 것이다.</p>
+      <p>이하 2절은 이 그림의 ① ~ ⑩ 을 차례로 하나씩 연다. 각 절의 코드는 <code>scripts/camera/calibrate_camera.py</code> 에서 그 단계에 해당하는 줄만 옮긴 것이다.</p>
 
       <h2>2. 원리 — 단계별로 따라가기</h2>
 
       <h3>2-1. 입력: 명령 인자 세 개 (<code>--cols</code> · <code>--rows</code> · <code>--square</code>)</h3>
-      <pre><code class="lang-bash">python3 scripts/calibrate_camera.py --images 'calib_stereo_k/mono_left/*.jpg' \
+      <pre><code class="lang-bash">~/.venvs/calib/bin/python scripts/camera/calibrate_camera.py --images 'calib_stereo_k/mono_left/*.jpg' \
     --cols 9 --rows 6 --square 0.03738 --out camera_info.yaml</code></pre>
       <table class="compact fixed">
         <colgroup><col class="w16"><col class="w40"><col></colgroup>
@@ -209,7 +209,7 @@ with open(args.out, 'w') as fp:
       <h3>3-1. 실행</h3>
       <p><span class="tag mac">Mac</span> 저장소 루트에서 실행한다. 이미 쓰고 있는 config 를 지우지 않도록 처음에는 <code>--out</code> 을 임시 파일로 준다.</p>
       <pre><code class="lang-bash">cd ~/ros2_rpi5
-python3 scripts/calibrate_camera.py --images 'calib_stereo_k/mono_left/*.jpg' \
+~/.venvs/calib/bin/python scripts/camera/calibrate_camera.py --images 'calib_stereo_k/mono_left/*.jpg' \
     --cols 9 --rows 6 --square 0.03738 --out /tmp/camera_info_test.yaml</code></pre>
       <p>폴더 이름은 08s 3-5 에서 고른 프레임 폴더다. 08 §3-9 만 했다면 <code>calib/picked/*.jpg</code> 와 그 보드의 코너 수를 넣는다.</p>
 
@@ -271,6 +271,7 @@ dist = [ 0.03183554  0.1027596   0.00160625  0.00305602 -0.32027035]   ← k1 k2
         <li><a href="08-camera.html">08 · 카메라</a> §3-9 — 촬영 조건(1 ~ 3번) · 프레임 고르기(7번) · 이 스크립트 실행(8번) · YAML 로드(9번)</li>
         <li><a href="08s-stereo-calibration.html">08s · 스테레오 캘리브레이션</a> — 좌우 카메라 각각 이 스크립트로 <code>K</code> · <code>D</code>, 그 뒤 두 카메라 사이 관계</li>
         <li><a href="ref-opencv.html">부록 B · OpenCV 사용법</a> — 배열 · 색 공간 일반</li>
+        <li><a href="ref-stereo-depth.html">부록 H · 스테레오 거리 계산</a> — 이 스크립트의 K · D 가 거리 계산의 어디에 쓰이는지</li>
       </ul>
 
       <div class="pager"></div>
