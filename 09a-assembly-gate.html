@@ -705,10 +705,43 @@ probe 180 20      # 뒤</code></pre>
         <tbody>
           <tr><td>① 2 m 직진</td><td>바닥에 테이프로 시작선·2 m 선. <code>/odom</code> 의 <code>x</code> 를 0 으로 두고(브리지 재시작) 0.2 m/s 로 직진, 실제 이동 거리 <em>d</em><sub>real</sub> 를 줄자로</td><td><code>r_new = r_old × d_real / d_odom</code></td><td>거리는 반지름에 비례한다. CPR 이 틀렸어도 같은 식으로 함께 보정된다(반지름에 곱해지므로) — 그래서 이 실험에서는 CPR 을 <a href="fw-09-encoder.html">fw-09</a> 가 MEASURED 로 확정한 값 그대로 두고 반지름만 보정한다</td></tr>
           <tr><td>② 제자리 N 바퀴</td><td>N = 5 회전(오차가 N 배로 커져 잘 보인다). 시작 방향에 테이프. <code>/odom</code> yaw 누적(Foxglove Plot 또는 06b §3-7 의 <code>imu_stats.py</code> 를 <code>/odom</code> 에 맞게 고쳐)</td><td><code>sep_new = sep_old × yaw_odom / (2π·N)</code></td><td>yaw = (Δ<sub>R</sub> − Δ<sub>L</sub>) / sep. 오도메트리 yaw 가 실제 회전보다 크면 sep 이 너무 작은 것</td></tr>
+          <tr><td>④ 자이로 배율</td><td>② 와 같은 주행. <code>imu_stats.py</code> 를 <code>/imu/wt901/data_raw</code> 에 두고 IMU 적분 <em>yaw</em><sub>imu</sub> 와 걸린 시간 <em>T</em> 를 적는다. 06b §3-7 ① 의 정지 바이어스 <em>b</em> 를 쓴다</td><td><code>scale_new = scale_old × 2π·N / (yaw_imu − b × T)</code></td><td>자이로는 영점과 별개로 <strong>크기 비율</strong>이 틀릴 수 있다. 펌웨어의 <code>IMU_GZ_SCALE_E4</code>(0.0001 단위)에 넣는다 — 아래 "자이로 배율을 펌웨어에 넣는다"</td></tr>
           <tr><td>③ 2 m 사각형</td><td>직진 2 m → 좌회전 90° × 4. 출발점으로 돌아왔을 때 <code>/odom</code> 위치가 (0, 0) 에서 얼마나 떨어졌나</td><td>(보정하지 않고 측정만)</td><td>①②를 합친 결과 검증. 폐합 오차 <code>____</code> % — <strong>합격선은 학습자가 정한다.</strong> yaw 공분산의 근거이기도 하다</td></tr>
         </tbody>
       </table></div>
       <p>② 를 할 때 <code>imu_stats.py</code> 를 같이 실행해 <strong>휠 yaw · IMU 적분 · 실제 2πN</strong> 세 값을 한 표에 적는다. 세 값이 서로 다른 것이 정상이고, 그 차이가 다음 절(EKF)의 재료다.</p>
+      <div class="callout note"><span class="ct">자이로 배율을 펌웨어에 넣는다 (④)</span>
+        <p>자이로 오차는 둘이다. <strong>영점</strong>은 정지해 있어도 나오는 값(06b §3-7 ①)이고, <strong>배율</strong>은 도는 속도에 곱해지는 비율이다. 배율이 1 % 틀리면 한 바퀴마다 3.6° 가 틀리고, 회전이 길수록 그대로 쌓인다. 영점은 시간에 비례하고 배율은 회전각에 비례한다 — 그래서 ④ 의 식은 영점 몫(<em>b</em> × <em>T</em>)을 먼저 뺀다.</p>
+        <p>보정은 WT901 을 받는 자리에서 <strong>한 번만</strong> 한다. 그러면 <code>/imu/wt901/data_raw</code> · EKF · 펌웨어 안의 회전 속도 되먹임(fw-20c)이 모두 같은 값을 쓴다. 수직축(gz)만 잰 값이므로 gx · gy 에는 곱하지 않는다.</p>
+        <p>이 로봇의 값은 <code>10097</code> 이다 — MEASURED(2026-12-04): 제자리 1바퀴를 5회(반시계 300 mm/s 3회 · 시계 200 · 300 mm/s), 실제 회전각은 회전 전후 정지 라이다 스캔을 맞춰서(스캔 정합) 쟀다. 다섯 회를 <code>gz 적분 = k × 실제 + b × T</code> 로 맞춰 k = 0.9904 · b = −0.008 deg/s, 다섯 회 모두 0.02° 안에서 맞았다. 방향과 속도에 따라 k 가 달라지지 않았다. 테이프로 재는 ④ 는 시작 · 끝 방향을 1° 안으로 맞추면 5바퀴(1800°)에서 약 0.06 % 라 같은 크기를 가를 수 있다.</p>
+        <p><strong>바꾸는 곳 셋</strong> — 아래 코드는 저장소의 소스와 글자까지 같다.</p>
+        <pre><code class="lang-c">/* User/Inc/Device/wt901_parse.h - wt901_gyro_ddps() 바로 아래에 더한다 */
+/* 배율 보정 - ddps x scale_e4 / 10000 을 가장 가까운 정수로 (09a §3-5-4 ④).
+ * 버림이면 0 쪽으로 평균 0.05 deg/s 가 더 빠져, 보정한 값이 다시 작아진다.
+ * |ddps| &lt;= 20000 · scale_e4 &lt;= 11000 -&gt; 곱 2.2e8 &lt; 2^31, 결과 &lt;= 22000 &lt; 32767. */
+static inline int16_t wt901_gyro_scale(int16_t ddps, int32_t scale_e4)
+{
+    const int32_t p = (int32_t)ddps * scale_e4;
+    return (int16_t)((p &gt;= 0 ? p + 5000 : p - 5000) / 10000);
+}</code></pre>
+        <pre><code class="lang-c">/* User/Src/Device/wt901.c - wt_feed() 의 case WT901_TYPE_GYRO 에서, s_work.gz_ddps 를 채우는 줄 바로 다음 */
+s_work.gz_ddps = wt901_gyro_scale(s_work.gz_ddps, IMU_GZ_SCALE_E4);   /* 배율 보정 (09a §3-5-4 ④) - 수직축만 쟀다 */</code></pre>
+        <pre><code class="lang-c">/* User/Inc/Config/robot_params.h - 파일 끝의 #endif 앞에 더한다 */
+/* ---- 09a: 자이로 z 배율 (세팅 D 제자리 회전, §3-5-4 ④) ------------------------------------ */
+/* WT901 의 gz 는 실제 회전보다 일정한 비율로 적게(또는 많이) 읽는다. wt901.c 가 0x52 를 받을 때 gz 에 곱한다.
+ * 10000 = 보정 없음. 이 값은 /imu/wt901/data_raw · EKF · 회전 속도 되먹임에 모두 함께 들어간다. */
+#define IMU_GZ_SCALE_E4   10097   /* MEASURED(2026-12-04, 제자리 1바퀴 5회 - 반시계 300 mm/s x3 · 시계 200 · 300, 라이다 스캔 정합과 대조. 맞춤 배율 0.9904 · 영점 -0.008 deg/s) [0.0001 x] */
+_Static_assert(IMU_GZ_SCALE_E4 &gt;= 9000 &amp;&amp; IMU_GZ_SCALE_E4 &lt;= 11000,
+               "IMU_GZ_SCALE_E4: 10 % 넘게 다르면 배율이 아니라 설정(범위 2000 deg/s)이나 장착을 먼저 본다");</code></pre>
+        <ul>
+          <li><strong>왜 반올림인가</strong> — <code>wt901_gyro_ddps()</code> 는 이미 버림(0 쪽)으로 0.1 deg/s 를 만든다. 곱셈까지 버림이면 크기가 한 번 더 작아져, 보정한 배율이 다시 모자란다. <code>p + 5000</code> · <code>p − 5000</code> 이 양 · 음 모두 가장 가까운 정수로 만든다.</li>
+          <li><strong>왜 0.0001 단위 정수인가</strong> — ISR 에서 불리므로 부동소수점 없이 32비트 정수 곱 하나로 끝낸다. 범위 끝(20000 × 11000)도 2<sup>31</sup> 아래다.</li>
+          <li><strong><code>_Static_assert</code></strong> — 9000 ~ 11000 밖이면 빌드가 멈춘다. 10 % 넘게 틀린 것은 배율이 아니라 설정(측정 범위)이나 장착 축이 잘못된 것이다.</li>
+          <li><strong>다시 잴 때</strong> — 이미 보정이 들어간 펌웨어에서 잰 <code>yaw_imu</code> 는 보정된 값이다. 그래서 식이 <code>scale_old ×</code> 로 시작한다(② 의 <code>sep</code> 과 같은 꼴). 처음이면 <code>scale_old</code> = 10000.</li>
+          <li><strong>확인</strong> — 굽고 나서 같은 주행을 한 번 더 하면 <code>yaw_imu − b × T</code> 가 2π·N 과 맞는다. 영점 몫은 보정하지 않았으므로 <code>yaw_imu</code> 만 보면 회차마다 <code>b × T</code>(13 s 에 약 0.1°)만큼 남는다.</li>
+        </ul>
+        <p>바꾼 값은 <code>robot_params.h</code> 의 주석(<code>MEASURED(&lt;날짜&gt;, &lt;방법&gt;)</code>)과 INVENTORY 2절 IMU 표 "자이로 z 배율" 행에 적는다.</p>
+      </div>
       <div class="callout note"><span class="ct">스키드 스티어(4WD)면 ② 는 바닥마다 다르다</span>
         <p>회전할 때 바퀴가 옆으로 미끄러지므로 "유효 간격"이 타일·카펫·장판마다 달라진다. 한 바닥에서 보정해도 다른 바닥에서는 달라진다 — <strong>얼마나 달라지는지는 재 봐야 안다.</strong>
         이것이 <strong>회전 추정을 IMU 에 맡기는 이유</strong>다(3-5-5). 그래도 ② 는 한다 — EKF 가 꺼졌을 때의 기준값이고, IMU 가 멈췄을 때(<code>FAULT_IMU</code>)의 대비이기 때문이다.
