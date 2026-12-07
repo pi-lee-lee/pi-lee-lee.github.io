@@ -189,12 +189,13 @@ ros2 interface show vision_msgs/msg/Detection2D</code></pre>
       <div class="tbl"><table class="compact">
         <thead><tr><th>용도</th><th>모델 계열</th><th>비고</th></tr></thead>
         <tbody>
-          <tr><td>장애물/사람 검출</td><td>YOLOv8n / YOLOv11n</td><td>가장 무난. COCO 80종. 08b 와 같은 모델을 고르면 결과를 1:1 비교할 수 있다</td></tr>
+          <tr><td>장애물/사람 검출</td><td>YOLOv8s / YOLOv11s</td><td>COCO 80종. 이 가이드는 <code>hailo-all</code> 이 설치한 <code>yolov8s_h8.hef</code> 를 쓴다</td></tr>
           <tr><td>주행 가능 영역</td><td>세그멘테이션</td><td>출력 처리가 무겁다</td></tr>
           <tr><td>거리 보조</td><td>단안 깊이 추정</td><td>라이다가 있으므로 우선순위 낮음</td></tr>
         </tbody>
       </table></div>
-      <p><strong>우리 목표(자율주행)에는 객체 검출이면 충분하다.</strong> 거리는 라이다가 훨씬 정확하게 측정한다. 처음에는 Model Zoo 의 기성 <code>.hef</code> 를 쓴다.</p>
+      <p><strong>이 디바이스의 목표(자율주행)에는 객체 검출이면 충분하다.</strong> 거리는 라이다가 훨씬 정확하게 측정한다. 처음에는 Model Zoo 의 기성 <code>.hef</code> 를 쓴다.</p>
+      <p>08b 는 가장 작은 판인 n(nano)을 썼다. Pi 5 CPU 에서 1~3 FPS 라도 내려면 그 크기여야 했기 때문이다. Hailo-8 에서는 한 단계 큰 s(small)도 칩 단독으로 309.6 FPS 를 낸다(<code>hardware/INVENTORY.md</code> 5절 실측). 카메라 30 fps 의 10배가 넘으므로 이 가이드는 s 를 쓴다. 대신 08b 와 모델이 달라서 §3-5 의 검출 결과는 똑같이 나오지 않는다.</p>
       <p><code>.hef</code> 는 Hailo-8(26 TOPS) 용과 Hailo-8L(13 TOPS) 용이 따로 있다. TOPS 는 초당 연산 횟수를 조 단위로 센 값이다. AI HAT+ 26 TOPS(Pi 5 위에 얹는 Hailo 확장 보드)는 Hailo-8 이다. <code>hailortcli fw-control identify</code> 의 Device Architecture 로 확인한다.</p>
 
       <h3>2-6. ONNX 와 HEF 의 출력은 다르다 — 그래서 어댑터가 필요하다</h3>
@@ -292,11 +293,11 @@ docker compose run --rm dev python3 -c "import hailo_platform as hp; print(hp.__
       <h3>3-2. 모델 확보와 <code>parse-hef</code> — 내 모델의 입출력을 먼저 읽는다</h3>
       <pre><code class="lang-bash"># Pi 호스트
 ls /usr/share/hailo-models/                     # hailo-all 이 넣어 둔 기본 모델
-# 없거나 다른 것을 원하면 Hailo Model Zoo 에서 yolov8n (Hailo-8 용) .hef 를 받아 ~/ros2_rpi5/models/ 에 둔다
+# 이 가이드는 여기 있는 yolov8s_h8.hef 를 쓴다. 다른 모델은 Hailo Model Zoo 에서 Hailo-8 용 .hef 를 받아 ~/ros2_rpi5/models/ 에 둔다
 
 # 이 파일이 무엇을 받고 무엇을 내는지 — 코드보다 먼저 이것을 읽는다
-hailortcli parse-hef /usr/share/hailo-models/____.hef</code></pre>
-      <p>출력에서 아래를 찾아 <strong>표로 옮겨 적는다.</strong> 이 표가 §3-4 백엔드 구현의 명세다. 표의 vstream 은 HailoRT 가 모델의 입력·출력마다 여는 데이터 통로다.</p>
+hailortcli parse-hef /usr/share/hailo-models/yolov8s_h8.hef</code></pre>
+      <p>출력에서 아래를 찾아 <strong>표로 옮겨 적는다.</strong> 이 표가 §3-4 백엔드 구현의 명세다. 표의 vstream 은 HailoRT 가 모델의 입력·출력마다 만드는 데이터 통로다.</p>
       <div class="tbl"><table class="compact">
         <thead><tr><th>항목</th><th>내 .hef 의 값</th><th>노드에서 쓰이는 곳</th></tr></thead>
         <tbody>
@@ -541,12 +542,17 @@ ros2 topic echo /detections --once         HAILO_MONITOR=1 …   # ↓ 아래 �
         <tbody>
           <tr><td><code>/detections</code> Hz</td><td><code>____</code></td><td><code>____</code></td><td>1~3 → 15~30 (주기 330~1000 ms → 33~67 ms)</td></tr>
           <tr><td>노드 %CPU</td><td><code>____</code></td><td><code>____</code></td><td>300%+ → 50% 미만</td></tr>
-          <tr><td>같은 장면의 검출 개수·클래스</td><td><code>____</code></td><td><code>____</code></td><td>거의 같아야 함 (같은 모델·같은 임계값이면)</td></tr>
+          <tr><td>같은 장면의 검출 개수·클래스</td><td><code>____</code></td><td><code>____</code></td><td>비슷하다. 모델이 달라(n 대 s) 똑같지는 않다</td></tr>
           <tr><td>온도 (<code>vcgencmd measure_temp</code>)</td><td><code>____</code></td><td><code>____</code></td><td>70℃ 이하</td></tr>
           <tr><td>overlay 가 그대로 동작하는가</td><td colspan="2"><code>____</code></td><td>예 — 느슨한 결합의 확인</td></tr>
         </tbody>
       </table></div>
-      <p>검출 개수가 크게 다르면 두 백엔드의 임계값이 다르게 적용된 것이다(§2-6 — <code>.hef</code> 에 고정된 임계값 + 노드의 <code>conf_threshold</code>). 그 차이를 설명할 수 있어야 이 단계가 끝난다.</p>
+      <p>검출 개수가 다른 원인은 두 가지다.</p>
+      <ul>
+        <li>모델: YOLOv8s 는 YOLOv8n 보다 커서 작은 물체를 더 찾는다(§2-5).</li>
+        <li>임계값: <code>.hef</code> 에 고정된 임계값 위에서 노드의 <code>conf_threshold</code> 가 한 번 더 거른다(§2-6).</li>
+      </ul>
+      <p>검출 개수 차이를 이 두 원인으로 설명할 수 있어야 이 단계가 끝난다.</p>
 
       <h3>3-6. 대안 B — 호스트 파이프라인 + 브리지 (막혔을 때의 우회로)</h3>
       <pre class="diagram"><code>  [ Pi 호스트 ]                                            [ 컨테이너 ]
@@ -567,7 +573,7 @@ ros2 topic echo /detections --once         HAILO_MONITOR=1 …   # ↓ 아래 �
           <tr><td>입력 해상도</td><td><code>____</code></td></tr>
           <tr><td>목표 / 실측 추론 FPS</td><td><code>____</code> / <code>____</code></td></tr>
           <tr><td>HailoRT 버전 (호스트 = 컨테이너)</td><td><code>____</code></td></tr>
-          <tr><td>추론 용도</td><td>객체 검출 (YOLOv8n) — 장애물/사람 인지</td></tr>
+          <tr><td>추론 용도</td><td>객체 검출 (YOLOv8s) — 장애물/사람 인지</td></tr>
         </tbody>
       </table></div>
 
@@ -602,7 +608,7 @@ hailortcli monitor                      # Pi 호스트 — 추론 프로세스�
         <li><label><input type="checkbox" data-key="cp8"><span>추론 중 <code>htop</code> 의 CPU 사용률이 50% 미만이다</span></label></li>
         <li><label><input type="checkbox" data-key="cp9"><span>Foxglove Image 패널의 <code>/stereo/left/annotated</code> 에서 영상 위에 검출 박스가 그려진다 — overlay 노드를 한 줄도 고치지 않았다</span></label></li>
         <li><label><input type="checkbox" data-key="cp10"><span>카메라 앞에 사람이 지나가면 실시간으로 박스가 따라간다</span></label></li>
-        <li><label><input type="checkbox" data-key="cp11"><span>§3-5 비교 실험 표를 채웠고, 검출 개수 차이를 임계값으로 설명할 수 있다</span></label></li>
+        <li><label><input type="checkbox" data-key="cp11"><span>§3-5 비교 실험 표를 채웠고, 검출 개수 차이를 모델과 임계값으로 설명할 수 있다</span></label></li>
         <li><label><input type="checkbox" data-key="cp12"><span><code>hardware/INVENTORY.md</code> 5절에 모델명/입력 해상도/실측 FPS/HailoRT 버전을 기록했다</span></label></li>
       </ul>
       <p class="progress-line"></p>
