@@ -627,6 +627,43 @@ ros2 node list          # /stereo/left  /detector  /detection_overlay</code></pr
 <tr><td>목표 / 실측 추론 FPS</td><td>카메라 fps(30) / ____</td></tr>
 <tr><td>HailoRT 버전 (호스트 = 컨테이너)</td><td>4.23.0</td></tr>
 </tbody></table></div>
+<h3 id="s3-9">3-9. 모델 바꿔 보기 — YOLOv8s 대 YOLO11s <span class="tag pi">Pi 호스트</span> <span class="tag cli">컨테이너</span></h3>
+<p>YOLO11 은 Ultralytics 가 YOLOv8 다음에 낸 판이다. 같은 크기에서 계산량이 적고, 공개된 COCO 정확도는 조금 높다. 이 절은 노드 코드를 고치지 않고 <code>.hef</code> 만 바꿔 두 모델을 비교한다.</p>
+<p>코드를 고치지 않아도 되는 이유는 두 가지다.</p>
+<ul>
+  <li>입력 크기와 클래스 수를 코드에 적지 않았다. 노드는 두 값을 <code>.hef</code> 에서 읽는다(§3-2 의 <code>input_width()</code> · <code>num_classes()</code>).</li>
+  <li>Hailo Model Zoo 의 YOLO11 <code>.hef</code> 도 출력에 NMS 가 들어 있어 클래스별 박스 목록(§2-2)을 낸다. 노드가 읽는 형식이 YOLOv8s 와 같다.</li>
+</ul>
+<p>모델 이름은 두 가지로 쓰인다. Ultralytics 의 가중치 파일은 <code>yolo11s.pt</code>(v 없음)이고, Hailo Model Zoo 의 파일은 <code>yolov11s.hef</code>(v 있음)다.</p>
+<p>먼저 Pi 호스트에서 파일을 받아 C7 에서 컨테이너에 연결해 둔 모델 폴더에 넣고, 입력과 출력을 읽는다. 받는 파일은 Model Zoo v2.17.0 의 Hailo-8 용이다. 같은 판의 다른 모델(<code>stereonet</code>)이 이 Pi 의 HailoRT 4.23.0 에서 실행된 기록이 INVENTORY 5절에 있다.</p>
+<pre><code class="lang-bash"># Pi host
+cd /tmp
+wget https://hailo-model-zoo.s3.eu-west-2.amazonaws.com/ModelZoo/Compiled/v2.17.0/hailo8/yolov11s.hef
+sudo cp yolov11s.hef /usr/share/hailo-models/
+hailortcli parse-hef /usr/share/hailo-models/yolov11s.hef</code></pre>
+<p><code>parse-hef</code> 출력의 입력 줄에 <code>UINT8, NHWC(640x640x3)</code>, 출력 줄에 <code>HAILO NMS BY CLASS(number of classes: 80, …)</code> 가 보여야 한다. 둘 중 하나라도 다르면 이 쪽의 코드로는 읽을 수 없다.</p>
+<p>다음으로 칩만의 처리 속도를 같은 명령으로 잰다. 노드 · 카메라 · 전처리가 빠진 값이라 두 모델의 차이가 그대로 보인다.</p>
+<pre><code class="lang-bash"># Pi host -- chip-only throughput, same command for both models
+hailortcli benchmark /usr/share/hailo-models/yolov8s_h8.hef -t 5
+hailortcli benchmark /usr/share/hailo-models/yolov11s.hef -t 5</code></pre>
+<p>마지막으로 컨테이너에서 §3-4 · §3-7 과 같은 명령에 모델 경로만 바꿔 실행한다. <code>$MODELS</code> 는 §3-4 에서 정한 값이다.</p>
+<pre><code class="lang-bash"># container
+ros2 run rpi5_hailo_detect hailo_detect --ros-args \
+    -p model_path:=/usr/share/hailo-models/yolov11s.hef -p names_path:=$MODELS/coco.names \
+    -p test_image:=$MODELS/test.jpg
+ros2 launch rpi5_vision perception.launch.py hef:=/usr/share/hailo-models/yolov11s.hef</code></pre>
+<div class="tbl"><table class="compact fixed">
+<colgroup><col class="w40"><col class="w30"><col class="w30"></colgroup>
+<thead><tr><th>측정값</th><th><code>yolov8s_h8.hef</code></th><th><code>yolov11s.hef</code></th></tr></thead>
+<tbody>
+<tr><td>칩 단독 FPS · 지연 (<code>benchmark</code>)</td><td>309.6 FPS · 6.66 ms (2026-11-10)</td><td>____</td></tr>
+<tr><td>노드 추론 시간 (로그의 ms)</td><td>____</td><td>____</td></tr>
+<tr><td><code>/detections</code> Hz</td><td>____</td><td>____</td></tr>
+<tr><td>같은 사진의 검출 개수 · 종류</td><td>____</td><td>____</td></tr>
+</tbody></table></div>
+<p>같은 값을 INVENTORY 5절의 "검출 모델 비교" 표에도 적는다. 사진 몇 장의 차이로 정확도를 판정하지 않는다. 디바이스가 실제로 마주칠 실내 장면을 여러 장 모아, 놓친 물체와 잘못 찾은 물체를 센다.</p>
+<div class="callout note"><span class="ct">YOLO26 은 이 코드로 읽을 수 없다</span>
+<p>YOLO26 은 NMS 를 쓰지 않는 구조라 출력이 클래스별 박스 목록이 아니다. 노드는 §3-2 의 출력 형식 검사(<code>this HEF has no NMS output</code>)에서 멈춘다. YOLO26 을 쓰려면 직접 컴파일하고 후처리 코드를 다시 써야 한다.</p></div>
 <h2 id="checkpoints">✅ 검증 체크포인트</h2>
 <p>직접 실행해서 확인한 것만 체크한다. 체크 기록은 이 브라우저에만 저장된다.</p>
 <ul class="checklist">
@@ -639,6 +676,7 @@ ros2 node list          # /stereo/left  /detector  /detection_overlay</code></pr
   <li><label><input type="checkbox" data-key="c08-compare-table"><span>§3-6 의 비교 표를 채웠다<span class="sub">§3-6</span></span></label></li>
   <li><label><input type="checkbox" data-key="c08-launch-works"><span><code>perception.launch.py</code> 로 세 노드가 뜨고 <code>detector:=yolo</code> 로 바꿔도 뜬다<span class="sub">§3-7</span></span></label></li>
   <li><label><input type="checkbox" data-key="c08-inventory"><span>INVENTORY 5절에 모델 · 입력 해상도 · 실측 fps 를 적었다<span class="sub">§3-8</span></span></label></li>
+  <li><label><input type="checkbox" data-key="c08-yolo11s-compared"><span>코드를 고치지 않고 <code>yolov11s.hef</code> 로 실행했고, §3-9 의 표에 두 모델의 칩 단독 FPS 와 같은 사진의 검출 결과를 적었다<span class="sub">§3-9</span></span></label></li>
 </ul>
 <p class="progress-line"></p>
 <div class="progress-bar"><span></span></div>
@@ -666,12 +704,14 @@ ros2 node list          # /stereo/left  /detector  /detection_overlay</code></pr
   <div class="ans"><p>토픽 이름 · 메시지 형식 · 파라미터 이름이 계약이고 검출기는 그 구현이기 때문이다. 소비자가 구현에 의존하지 않으므로 CPU 와 Hailo 를 런치 인자 하나로 바꿀 수 있고, 다른 가속기로 옮겨도 소비자는 그대로다.</p></div></details>
 <details class="quiz"><summary>4. C6 와 C8 의 검출 개수가 다르다. 임계값은 같게 맞췄다. 남는 원인은 무엇인가.</summary>
   <div class="ans"><p>모델이 다르다 — C6 는 yolov8n(가장 작은 판), C8 은 yolov8s(더 큰 판)다. 더 큰 모델이 작은 물체를 더 찾는다. 같은 모델로 비교하려면 Mac 에서 yolov8s ONNX 를 내보내 C6 에 쓰거나, Hailo 용 yolov8n 모델 파일을 구해 C8 에 쓴다.</p></div></details>
+<details class="quiz"><summary>5. <code>yolov11s.hef</code> 로 바꿀 때 노드 코드를 고치지 않아도 되는 이유는 무엇인가. YOLO26 은 왜 안 되는가.</summary>
+  <div class="ans"><p>노드는 입력 크기와 클래스 수를 코드에 적지 않고 <code>.hef</code> 에서 읽는다. Model Zoo 의 YOLO11 <code>.hef</code> 는 YOLOv8s 와 같이 출력에 NMS 가 들어 있어 클래스별 박스 목록을 낸다. 그래서 파일만 바꾸면 같은 코드가 읽는다. YOLO26 은 NMS 를 쓰지 않는 구조라 이 형식의 출력이 없고, 노드는 출력 형식 검사에서 멈춘다.</p></div></details>
 <h2 id="next">다음</h2>
 <div class="callout tip"><span class="ct">여기까지 했으면 — 이 가이드의 끝</span>
 <ul>
   <li>카메라 영상이 토픽이 되고(C2), 보정값이 실리고(C3), OpenCV 로 가공되고(C4), YOLO 가 물체를 찾고(C6), 그 계산이 Hailo-8 로 옮겨졌다(C8). <code>perception.launch.py</code> 한 줄이 전부를 띄운다.</li>
   <li>이어지는 것은 학습 단계 <a href="08d-tracking-fusion.html">08d</a> — <code>/detections</code> 에 번호를 붙여 따라가고(추적), 라이다와 합쳐 거리를 잰다. 08d 에서 C3 의 <code>camera_info</code> 가 쓰인다.</li>
-  <li>모델을 바꾸려면: CPU 쪽은 C5 를 다른 모델로 다시, Hailo 쪽은 Hailo-8 용 <code>.hef</code> 를 <code>/usr/share/hailo-models/</code> 에 두고 <code>hef:=</code> 인자로 준다. 출력이 "NMS by class" 인 yolov8 계열이면 코드는 그대로다.</li>
+  <li>모델을 바꾸려면: CPU 쪽은 C5 를 다른 모델로 다시, Hailo 쪽은 Hailo-8 용 <code>.hef</code> 를 <code>/usr/share/hailo-models/</code> 에 두고 <code>hef:=</code> 인자로 준다. 출력이 "NMS by class" 인 yolov8 · YOLO11 계열이면 코드는 그대로다(§3-9).</li>
 </ul>
 </div>
 

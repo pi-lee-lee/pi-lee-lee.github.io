@@ -20,8 +20,10 @@
 
       <div class="goal">
         <span class="label">이 부록의 쓰임</span>
-        <p>기준 모델은 <strong>YOLOv8n</strong> 이다. 이유는 성능이 아니라 <em>검증된 호환성</em>이다 — Hailo Model Zoo 와 <code>rpicam-apps</code> 의 Hailo 자산(01 단계 데모)이 yolov8 계열이고,
-        OpenCV DNN 으로 ONNX 를 읽는 경로도 널리 확인되어 있다. 더 새 모델은 같은 API 로 쓸 수 있지만 <strong>출력 형식이 다를 수 있으므로</strong> §4 의 확인 절차를 반드시 거친다.</p>
+        <p>기준 모델 계열은 <strong>YOLOv8</strong> 이다. 이유는 성능이 아니라 <em>검증된 호환성</em>이다. Hailo Model Zoo 와 <code>rpicam-apps</code> 의 Hailo 자산(01 단계 데모)이 yolov8 계열이고,
+        OpenCV DNN 으로 ONNX 를 읽는 경로도 널리 확인되어 있다.</p>
+        <p>크기는 실행하는 곳에 따라 다르다. CPU 검출기(08b)는 <strong>n</strong>(nano)을, Hailo(08c)는 <strong>s</strong>(small, <code>yolov8s_h8.hef</code>)를 쓴다. 이 부록의 Mac 실습은 08b 와 맞춰 n 으로 한다.</p>
+        <p>더 새 모델은 같은 API 로 쓸 수 있지만 <strong>출력 형식이 다를 수 있으므로</strong> §4 의 확인 절차를 반드시 거친다.</p>
       </div>
 
       <h2>1. YOLO 가 무엇인가</h2>
@@ -45,8 +47,8 @@
       <div class="tbl"><table class="compact">
         <thead><tr><th>YOLOv8 크기</th><th>파라미터</th><th>COCO mAP50-95</th><th>상대 속도</th><th>이 프로젝트</th></tr></thead>
         <tbody>
-          <tr><td><strong>n</strong> (nano)</td><td>3.2 M</td><td>37.3</td><td>가장 빠름</td><td><strong>기본.</strong> Pi CPU 에서도 파이프라인 검증 가능, Hailo 에서 실시간</td></tr>
-          <tr><td>s</td><td>11.2 M</td><td>44.9</td><td>≈ n 의 1/2~1/3</td><td>Hailo 에서 정확도가 부족할 때</td></tr>
+          <tr><td><strong>n</strong> (nano)</td><td>3.2 M</td><td>37.3</td><td>가장 빠름</td><td><strong>CPU 검출기(08b) 기준.</strong> Pi CPU 에서도 파이프라인 검증 가능</td></tr>
+          <tr><td>s</td><td>11.2 M</td><td>44.9</td><td>≈ n 의 1/2~1/3</td><td><strong>Hailo(08c) 기준.</strong> 칩 단독 309.6 FPS(<code>hardware/INVENTORY.md</code> 5절 실측)</td></tr>
           <tr><td>m</td><td>25.9 M</td><td>50.2</td><td>느림</td><td>—</td></tr>
           <tr><td>l / x</td><td>43.7 / 68.2 M</td><td>52.9 / 53.9</td><td>매우 느림</td><td>—</td></tr>
         </tbody>
@@ -328,7 +330,7 @@ yolo export  model=runs/detect/train/weights/best.pt format=onnx opset=12 simpli
       <div class="tbl"><table>
         <thead><tr><th>주제</th><th>요점</th></tr></thead>
         <tbody>
-          <tr><td>모델 크기 × 입력 크기</td><td>n@640 이 기본. CPU 라면 n@320 이 4배 가까이 빠르지만 작은/먼 물체를 놓친다. Hailo 에서는 n@640 이 실시간이므로 굳이 줄이지 않는다. <strong>실측 표를 만든다</strong>(08b §3-4)</td></tr>
+          <tr><td>모델 크기 × 입력 크기</td><td>CPU 는 n@640 이 기본이다. n@320 은 4배 가까이 빠르지만 작은/먼 물체를 놓친다. Hailo 는 s@640 으로도 실시간이므로 입력을 줄이지 않는다. <strong>실측 표를 만든다</strong>(08b §3-4)</td></tr>
           <tr><td>클래스 필터</td><td>주행 안전에는 <code>person</code>(과 반려동물)만 보면 된다. 필터는 파서 뒤가 아니라 <em>NMS 앞</em>에서 한다. 그래야 다른 클래스 박스가 남길 클래스의 박스를 억제하지 않는다</td></tr>
           <tr><td>시간적 안정화</td><td>검출 결과는 프레임마다 나타났다 사라지기도 한다. 감독 노드는 "연속 N 프레임(예: 3) 검출 시 인정, M 프레임 미검출 시 해제"로 히스테리시스를 둔다(10 단계 정책). 검출 노드는 raw 를 내고 판단은 감독 노드가 한다</td></tr>
           <tr><td>노출</td><td>역광·어두운 복도에서 recall 이 떨어진다. 이 로봇의 카메라(일반 모델)는 적외선 차단 필터가 있어 빛이 없는 곳에서는 찍히지 않는다. 노출 안정(AeEnable)이 색보다 중요</td></tr>
@@ -363,7 +365,7 @@ def on_detections(dets):      # dets: 이 프레임의 Detection2DArray
       <h2>7. Hailo 로 가는 길 (개요)</h2>
       <pre class="diagram"><code>   .pt ──(ultralytics export)──► .onnx ──(Hailo Dataflow Compiler, x86 Linux)──► .hef ──► Hailo-8 (HailoRT)
                                                     ▲
-                                  우리는 이 단계를 하지 않는다 — Hailo Model Zoo 의 기성 yolov8n.hef 를 쓴다</code></pre>
+                                  이 가이드는 이 단계를 하지 않는다 — 기성 yolov8s_h8.hef 를 쓴다</code></pre>
       <ul>
         <li><strong>.hef</strong>(Hailo Executable Format)는 칩 전용 바이너리다. ONNX 를 그대로 올릴 수 없고, 컴파일(양자화 포함)은 x86 Linux 의 DFC 에서만 된다.</li>
         <li><strong>Model Zoo</strong> 가 yolov8n/s 등을 이미 컴파일해 제공한다. <code>hailo-all</code> 설치본의 <code>/usr/share/hailo-models/</code> 에도 들어 있다(01·08c 단계).</li>
