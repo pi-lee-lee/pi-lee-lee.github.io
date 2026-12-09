@@ -320,17 +320,17 @@ hailortcli parse-hef /usr/share/hailo-models/yolov8s_h8.hef</code></pre>
       <p>컨테이너에서 접근하려면 모델 파일이 마운트되어 있어야 한다. 모델 파일을 <code>~/ros2_rpi5/models/</code> 에 두었다면, <code>ros2_ws</code> 와 같은 방식으로 <code>docker-compose.yml</code> 의 <code>volumes</code> 에 <code>- ../models:/models:ro</code> 한 줄을 추가한다. 그러면 컨테이너에서 <code>/models/____.hef</code> 로 읽을 수 있다. <code>.gitignore</code> 에 <code>models/*.hef</code> 를 추가한다.</p>
 
       <h3>3-3. 설치된 HailoRT 의 C++ API 를 찾는 법</h3>
-      <div class="callout warn"><span class="ct">이 가이드는 HailoRT API 호출을 코드에 고정해 적지 않는다</span>
-        <p>HailoRT C++ API 는 버전에 따라 클래스 이름과 호출 순서가 달라져 왔다(스트림 기반 API 와 그 이후의 추론 모델 API 가 공존한다).
-        여기에 특정 버전의 코드를 적어 두면 <strong>당신의 버전에서 틀린 코드</strong>가 될 확률이 높고, 그 오류는 "Hailo 가 안 된다"로 보여 버전 락 문제와 구분되지 않는다.
-        대신 <strong>설치본의 헤더와 자기 버전의 예제를 찾아 읽는 절차</strong>를 익힌다. 이 절차는 다른 벤더 SDK 를 다룰 때도 그대로 쓰는 기술이다.</p>
+      <div class="callout warn"><span class="ct">§3-4 의 백엔드 코드는 HailoRT 4.23.0 용이다</span>
+        <p>§3-4 의 <code>HailoBackend</code> 는 HailoRT 4.23.0 의 추론 모델 API(<code>VDevice</code> · <code>InferModel</code> · <code>ConfiguredInferModel</code>)로 썼다. 4.23.0 헤더로 빌드해 확인했다(2026-12-09).</p>
+        <p>HailoRT C++ API 는 버전에 따라 클래스 이름과 호출 순서가 달라져 왔다. 스트림 기반 API 와 그 뒤에 나온 추론 모델 API 가 함께 있다. 호스트를 올려 HailoRT 버전이 바뀌면 §3-4 코드가 컴파일되지 않을 수 있다.</p>
+        <p>그때는 아래 절차로 설치본의 헤더와 그 버전의 예제를 찾아 §3-4 코드와 대조한다. 이 절차는 다른 벤더 SDK 를 다룰 때도 그대로 쓴다.</p>
       </div>
       <pre><code class="lang-bash"># 컨테이너 안
 dpkg -l | grep -i hailort                                   # 패키지 이름과 버전 — 아래 줄의 hailort 는 여기서 본 이름으로
 dpkg -L hailort | grep -E 'include/hailo/|\.so|cmake'       # 헤더 · 라이브러리 · CMake 설정 파일이 어디에 있는가
 ls /usr/include/hailo/                                      # 헤더 목록 — 파일 이름이 API 의 지도다 (경로는 위 줄의 결과로)
-grep -ln 'class VDevice' /usr/include/hailo/*.hpp           # 장치 핸들이 어느 헤더에 있는가
-grep -n 'static.*create' $(grep -ln 'class VDevice' /usr/include/hailo/*.hpp)   # 만드는 함수의 반환형 — 실패를 어떻게 알리는가
+grep -lE '^class (HAILORTAPI )?VDevice$' /usr/include/hailo/*.hpp    # 장치 핸들이 어느 헤더에 있는가 (vdevice.hpp)
+grep -n 'static.*create' $(grep -lE '^class (HAILORTAPI )?VDevice$' /usr/include/hailo/*.hpp)   # 만드는 함수의 반환형 — 실패를 어떻게 알리는가
 
 CMAKE_DIR=$(dirname "$(dpkg -L hailort | grep -m1 -i 'config\.cmake$')")
 ls "$CMAKE_DIR"                                             # 설정 파일 · 버전 파일(…ConfigVersion.cmake) · 타깃 파일
@@ -349,7 +349,7 @@ grep -h 'add_library' "$CMAKE_DIR"/*.cmake                  # IMPORTED 타깃 �
       <ol class="steps">
         <li><strong>버전 태그로 예제를 연다.</strong> 예제는 두 곳에 있다. 하나는 <code>hailo-ai/hailort</code>(HailoRT 본체 저장소)의 <code>examples</code> 디렉터리에 있는 C++ 예제다. 다른 하나는 <code>hailo-ai/Hailo-Application-Code-Examples</code> 의 <code>runtime</code> 아래 C++ 객체 검출 예제다. 두 곳에서
           <strong>내 HailoRT 버전에 맞는 태그/브랜치</strong>를 고른다. main 브랜치는 최신 버전을 전제로 하므로 그대로 쓰면 컴파일부터 실패할 수 있다.</li>
-        <li><strong>예제에서 여섯 단계를 찾아 표시한다.</strong> §3-4 백엔드 주석의 ①~⑥ 각각이 예제의 어느 줄인지 찾는다. 장치 열기 → HEF 로드/구성 → 입력 쓰기 → 출력 읽기 → 디코드 → 좌표 변환. 이 대응이 되면 옮겨 적을 수 있다.</li>
+        <li><strong>예제에서 여섯 단계를 찾아 표시한다.</strong> §3-4 백엔드 주석의 ①~⑥ 각각이 예제의 어느 줄인지 찾는다. 장치 열기 → HEF 로드/구성 → 입력 쓰기 → 출력 읽기 → 디코드 → 좌표 변환. 이 대응이 되면 §3-4 코드의 각 줄이 무엇을 하는지 읽을 수 있다.</li>
         <li><strong>ROS 없이 먼저 실행한다.</strong> 예제를 컨테이너에서 CMake 로 빌드해 정지 이미지 한 장으로 실행하고, 박스 좌표가 출력되는지 확인한다. 예제의 <code>CMakeLists.txt</code> 에 있는 <code>find_package(HailoRT …)</code> 줄이 §3-4 의 본보기다. 그 뒤에 노드로 옮긴다 — 06 단계에서 시리얼을 pyserial 로 먼저 확인했던 것과 같은 순서다.</li>
         <li><strong>출력 한 개를 통째로 찍는다.</strong> 좌표가 <code>[y, x, y, x]</code> 인지 <code>[x, y, x, y]</code> 인지, 0~1 인지 픽셀인지는 문서가 아니라 <em>출력</em>으로 확인한다.</li>
       </ol>
@@ -364,7 +364,7 @@ ros2 pkg create --build-type ament_cmake --license Apache-2.0 \
 &lt;depend&gt;vision_msgs&lt;/depend&gt;
 &lt;depend&gt;cv_bridge&lt;/depend&gt;
 &lt;depend&gt;image_transport&lt;/depend&gt;</code></pre>
-      <p><code>rpi5_hailo_detect/src/hailo_detect.cpp</code> — 골격 전체다(<code>ros2 pkg create</code> 가 만든 파일을 이것으로 바꾼다). <strong>ROS 배선은 완성되어 있고, 백엔드 한 곳만 비어 있다.</strong> 직접 치면서 08b 의 <code>yolo_detector</code> 와 한 줄씩 대응시켜 보십시오.</p>
+      <p><code>rpi5_hailo_detect/src/hailo_detect.cpp</code> — 코드 전체다(<code>ros2 pkg create</code> 가 만든 파일을 이것으로 바꾼다). <strong>ROS 배선과 HailoRT 4.23.0 백엔드가 모두 들어 있다.</strong> 직접 치면서 08b 의 <code>yolo_detector</code> 와 한 줄씩 대응시켜 보십시오.</p>
       <pre><code class="lang-cpp">// hailo_detect — /stereo/left/image_raw → Hailo-8 → /detections (vision_msgs/Detection2DArray)
 //
 // 08b 의 yolo_detector 와 같은 토픽·같은 메시지·같은 파라미터 이름을 쓴다.
@@ -372,6 +372,9 @@ ros2 pkg create --build-type ament_cmake --license Apache-2.0 \
 #include &lt;algorithm&gt;
 #include &lt;atomic&gt;
 #include &lt;chrono&gt;
+#include &lt;cmath&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cstring&gt;
 #include &lt;fstream&gt;
 #include &lt;map&gt;
 #include &lt;memory&gt;
@@ -379,6 +382,8 @@ ros2 pkg create --build-type ament_cmake --license Apache-2.0 \
 #include &lt;string&gt;
 #include &lt;thread&gt;
 #include &lt;vector&gt;
+
+#include &lt;unistd.h&gt;   // sysconf(_SC_PAGESIZE)
 
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/image.hpp"
@@ -406,40 +411,168 @@ public:
   virtual std::vector&lt;Box&gt; infer(const cv::Mat &amp; rgb) = 0;
 };
 
-// HailoRT 백엔드 — 설치된 버전의 C++ API 로 채운다.
+// HailoRT 백엔드 — HailoRT 4.23.0 의 추론 모델 API(VDevice · InferModel · ConfiguredInferModel)로 쓴다.
 //
 // 계약: infer(rgb) 는 Box 목록을 **원본 프레임 픽셀 좌표**로 돌려준다.
 //       이 계약만 지키면 노드의 나머지는 백엔드가 무엇이든 동일하다.
 //
-// 구현에 들어가야 할 단계 (§3-3 에서 찾은 자기 버전의 예제를 여기에 옮긴다):
+// 단계 (§3-3 의 예제와 같은 순서):
 //   ① 장치 핸들(VDevice)을 연다 — 노드 수명 동안 1회. 멤버로 들고 있는다
-//   ② HEF 를 로드하고 네트워크를 구성한다 — 입력/출력의 이름·shape 를 얻는다 (§3-2 표와 대조)
-//   ③ 입력: 프레임을 모델 입력 크기(예: 640×640, RGB, uint8)로 리사이즈해 넣는다
-//   ④ 출력: 결과 버퍼를 읽는다
-//   ⑤ NMS 포함 출력이면 클래스별 박스 리스트를 디코드, raw 텐서이면 08b 와 같은 방식으로 NMS
-//   ⑥ 좌표를 원본 프레임 크기로 되돌린다 (정규화 해제 + 리사이즈 비율 역변환, 좌표 순서 [x,y,x,y] 로 통일)
-// 각 호출이 실패를 어떻게 알리는지(§3-3 표의 ⑤)를 확인하고, 실패하면 std::runtime_error 로 바꿔 던진다.
+//   ② HEF 를 로드하고 입출력 형식을 정한 뒤 구성한다 — 입력 shape 는 §3-2 표와 대조
+//   ③ 입력: 프레임을 레터박스로 모델 입력 크기(640×640, RGB, uint8)에 맞춰 입력 버퍼에 바로 쓴다
+//   ④ 출력: run() 이 끝나면 출력 버퍼에 결과가 있다
+//   ⑤ NMS 포함 출력(HAILO NMS BY CLASS)을 클래스별 박스 목록으로 디코드한다
+//   ⑥ 좌표를 원본 프레임 크기로 되돌린다 (0~1 정규화 해제 → 패딩 빼기 → 배율 나누기, [x1,y1,x2,y2] 로 통일)
+// HailoRT 는 실패를 Expected&lt;T&gt; 와 hailo_status 로 알린다(§3-3 표의 ⑤). 여기서 std::runtime_error 로 바꿔 던진다.
+
+// hailo_status 가 실패면 상태 문장을 붙여 예외로 바꾼다
+void check(hailo_status status, const char * what)
+{
+  if (status != HAILO_SUCCESS) {
+    throw std::runtime_error(std::string(what) + " failed: " + hailo_get_status_message(status));
+  }
+}
+
+// Expected&lt;T&gt; 가 실패면 상태 문장을 붙여 예외로 바꾸고, 성공이면 값을 꺼낸다
+template&lt;typename T&gt;
+T take(hailort::Expected&lt;T&gt; result, const char * what)
+{
+  check(result.status(), what);
+  return result.release();
+}
+
+// 페이지 경계에 맞춘 버퍼 — 칩이 메모리를 직접 읽으므로 정렬된 버퍼면 복사가 한 번 줄어든다
+class AlignedBuffer
+{
+public:
+  explicit AlignedBuffer(size_t size)
+  : size_(size)
+  {
+    const size_t page = static_cast&lt;size_t&gt;(sysconf(_SC_PAGESIZE));
+    const size_t rounded = ((size + page - 1) / page) * page;
+    if (posix_memalign(&amp;ptr_, page, rounded) != 0) {
+      throw std::bad_alloc();
+    }
+    std::memset(ptr_, 0, rounded);
+  }
+  ~AlignedBuffer() { std::free(ptr_); }
+  AlignedBuffer(const AlignedBuffer &amp;) = delete;
+  AlignedBuffer &amp; operator=(const AlignedBuffer &amp;) = delete;
+  uint8_t * data() { return static_cast&lt;uint8_t *&gt;(ptr_); }
+  size_t size() const { return size_; }
+
+private:
+  void * ptr_{nullptr};
+  size_t size_;
+};
+
 class HailoBackend : public Backend
 {
 public:
   HailoBackend(const std::string &amp; hef_path, int input_size)
-  : input_size_(input_size)
   {
-    (void)hef_path;
-    // TODO(you): 설치된 HailoRT 버전의 API 로 구현 — §3-3 에서 찾은 예제를 여기에 옮긴다 (①②)
-    throw std::runtime_error("HailoBackend: §3-3 을 보고 구현하십시오");
+    // ① 장치
+    vdevice_ = take(hailort::VDevice::create(),
+      "VDevice::create (컨테이너에 /dev/hailo0 이 보이는가, 호스트와 HailoRT 버전이 같은가)");
+    // ② 모델 — 형식은 configure() 앞에서 정한다
+    model_ = take(vdevice_-&gt;create_infer_model(hef_path), "create_infer_model (model_path 확인)");
+    auto input = take(model_-&gt;input(), "입력이 하나인 모델이어야 한다");
+    auto output = take(model_-&gt;output(), "출력이 하나인 모델이어야 한다");
+    input.set_format_type(HAILO_FORMAT_TYPE_UINT8);      // 8비트 RGB 를 넣는다
+    if (!output.is_nms()) {
+      throw std::runtime_error("NMS 포함 출력이 아니다 — 이 백엔드는 HAILO NMS BY CLASS 만 읽는다 (§3-2)");
+    }
+    output.set_format_type(HAILO_FORMAT_TYPE_FLOAT32);   // 박스 좌표 · 점수를 float32 로 받는다
+    const hailo_format_order_t order = output.format().order;
+    if (order != HAILO_FORMAT_ORDER_HAILO_NMS_BY_CLASS &amp;&amp; order != HAILO_FORMAT_ORDER_HAILO_NMS) {
+      throw std::runtime_error("출력 배치가 NMS BY CLASS 가 아니다 (parse-hef 확인)");
+    }
+
+    const hailo_3d_image_shape_t shape = input.shape();  // height, width, features
+    input_h_ = static_cast&lt;int&gt;(shape.height);
+    input_w_ = static_cast&lt;int&gt;(shape.width);
+    if (shape.features != 3) {
+      throw std::runtime_error("모델 입력이 3채널이 아니다");
+    }
+    if (input_w_ != input_size || input_h_ != input_size) {   // 파라미터와 HEF 가 다르면 HEF 가 맞다
+      throw std::runtime_error("input_size 파라미터(" + std::to_string(input_size) + ")가 HEF 입력(" +
+        std::to_string(input_w_) + "x" + std::to_string(input_h_) + ")과 다르다");
+    }
+    num_classes_ = take(output.get_nms_shape(), "get_nms_shape").number_of_classes;
+
+    // 버퍼 크기는 위에서 정한 형식으로 정해진다 — 그래서 형식을 먼저 정한다
+    input_buf_ = std::make_unique&lt;AlignedBuffer&gt;(input.get_frame_size());
+    output_buf_ = std::make_unique&lt;AlignedBuffer&gt;(output.get_frame_size());
+    configured_ = take(model_-&gt;configure(), "configure");
+    bindings_ = take(configured_.create_bindings(), "create_bindings");
+    check(bindings_.input()-&gt;set_buffer(hailort::MemoryView(input_buf_-&gt;data(), input_buf_-&gt;size())),
+      "입력 버퍼 연결");
+    check(bindings_.output()-&gt;set_buffer(hailort::MemoryView(output_buf_-&gt;data(), output_buf_-&gt;size())),
+      "출력 버퍼 연결");
+
+    // 입력 버퍼를 OpenCV 이미지로 본다 — 레터박스가 입력 버퍼에 바로 그린다
+    input_mat_ = cv::Mat(input_h_, input_w_, CV_8UC3, input_buf_-&gt;data());
   }
 
   std::vector&lt;Box&gt; infer(const cv::Mat &amp; rgb) override
   {
-    (void)rgb;
-    // TODO(you): ③④⑤⑥
-    throw std::runtime_error("HailoBackend::infer 미구현");
+    // ③ 레터박스 — 비율을 지켜 줄이고 남는 곳은 회색(114)으로 채운다 (08b 와 같은 식)
+    const float scale = std::min(static_cast&lt;float&gt;(input_w_) / rgb.cols,
+                                 static_cast&lt;float&gt;(input_h_) / rgb.rows);
+    const int new_w = static_cast&lt;int&gt;(std::round(rgb.cols * scale));
+    const int new_h = static_cast&lt;int&gt;(std::round(rgb.rows * scale));
+    const int pad_x = (input_w_ - new_w) / 2;
+    const int pad_y = (input_h_ - new_h) / 2;
+    input_mat_.setTo(cv::Scalar(114, 114, 114));
+    cv::Mat roi = input_mat_(cv::Rect(pad_x, pad_y, new_w, new_h));
+    cv::resize(rgb, roi, roi.size(), 0, 0, cv::INTER_LINEAR);   // 같은 크기 · 형식이라 입력 버퍼에 쓴다
+
+    // ④ 실행 — 끝나면 output_buf_ 에 결과가 있다 (제한 시간 1000 ms)
+    check(configured_.run(bindings_, std::chrono::milliseconds(1000)), "run");
+
+    // ⑤ NMS BY CLASS: 클래스마다 float32 개수 1개, 이어서 개수만큼 {y_min, x_min, y_max, x_max, score}
+    std::vector&lt;Box&gt; boxes;
+    const uint8_t * p = output_buf_-&gt;data();
+    const uint8_t * end = p + output_buf_-&gt;size();
+    const float fw = static_cast&lt;float&gt;(rgb.cols);
+    const float fh = static_cast&lt;float&gt;(rgb.rows);
+    for (uint32_t c = 0; c &lt; num_classes_ &amp;&amp; p + sizeof(float) &lt;= end; ++c) {
+      float count_f = 0.f;
+      std::memcpy(&amp;count_f, p, sizeof(float));
+      p += sizeof(float);
+      const uint32_t count = static_cast&lt;uint32_t&gt;(count_f);
+      for (uint32_t i = 0; i &lt; count &amp;&amp; p + sizeof(hailo_bbox_float32_t) &lt;= end; ++i) {
+        hailo_bbox_float32_t bb;
+        std::memcpy(&amp;bb, p, sizeof(bb));
+        p += sizeof(bb);
+        // ⑥ 0~1 → 모델 입력 픽셀 → 패딩 빼기 → 배율 나누기 → 원본 프레임 안으로 자르기
+        Box b;
+        b.x1 = std::clamp((bb.x_min * input_w_ - pad_x) / scale, 0.f, fw);
+        b.y1 = std::clamp((bb.y_min * input_h_ - pad_y) / scale, 0.f, fh);
+        b.x2 = std::clamp((bb.x_max * input_w_ - pad_x) / scale, 0.f, fw);
+        b.y2 = std::clamp((bb.y_max * input_h_ - pad_y) / scale, 0.f, fh);
+        b.score = bb.score;
+        b.class_id = static_cast&lt;int&gt;(c);
+        if (b.x2 &gt; b.x1 &amp;&amp; b.y2 &gt; b.y1) {
+          boxes.push_back(b);
+        }
+      }
+    }
+    return boxes;
   }
 
 private:
-  int input_size_;
-  // TODO(you): ①② 에서 만든 장치 핸들·구성된 모델·입출력 버퍼를 여기에 멤버로 둔다
+  // 선언 순서 = 생성 순서, 소멸은 거꾸로 — 장치가 맨 나중에 닫힌다
+  std::unique_ptr&lt;hailort::VDevice&gt; vdevice_;
+  std::shared_ptr&lt;hailort::InferModel&gt; model_;
+  std::unique_ptr&lt;AlignedBuffer&gt; input_buf_;
+  std::unique_ptr&lt;AlignedBuffer&gt; output_buf_;
+  hailort::ConfiguredInferModel configured_;
+  hailort::ConfiguredInferModel::Bindings bindings_;
+  cv::Mat input_mat_;
+  int input_w_{0};
+  int input_h_{0};
+  uint32_t num_classes_{0};
 };
 
 // 하드웨어 없이 ROS 쪽 배선을 검증하기 위한 가짜 백엔드 (06 단계의 simulate:=true 와 같은 발상).
