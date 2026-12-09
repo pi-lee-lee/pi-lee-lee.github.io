@@ -34,7 +34,7 @@
         <div><span class="k">그래프에서의 위치</span>detector 상자(인지 계층). 08b 의 <code>yolo_detector</code> 와 같은 자리, 같은 <code>/detections</code> 를 실시간으로</div>
         <div><span class="k">전제</span>01 §3-4 (hailo-all + 데모 성공), 02 §2-5 (버전 락), 08b (<code>/detections</code> 인터페이스와 overlay)</div>
         <div><span class="k">예상 소요</span>4~8시간 (버전 맞추기가 절반)</div>
-        <div><span class="k">언어</span><span class="tag cpp">C++</span> (HailoRT C++ API · <code>libhailort</code>) · Python 판은 <a href="08c-1-hailo-python.html">08c-1</a></div>
+        <div><span class="k">언어</span><span class="tag cpp">C++</span> (HailoRT C++ API · <code>libhailort</code>)</div>
       </div>
 
       <h2>1. 개요</h2>
@@ -88,7 +88,7 @@ rpicam-hello -t 10s --post-process-file \
       <p>02 단계 §2-5 에서 예고한 문제를 여기서 다룬다.</p>
       <pre class="diagram"><code>   호스트 (Raspberry Pi OS)                 컨테이너 (Ubuntu 22.04 jammy)
    ┌──────────────────────┐                ┌────────────────────────────┐
-   │ hailo_pci (커널 모듈)│◄ /dev/hailo0 ─►│ libhailort + hailort wheel │
+   │ hailo_pci (커널 모듈)│◄ /dev/hailo0 ─►│ libhailort                 │
    │  버전 4.x.y (DKMS)   │                │  버전 4.x.y                │
    └──────────────────────┘                └────────────────────────────┘
               └──────────── 이 둘이 정확히 같아야 한다 ─────────────────┘</code></pre>
@@ -208,21 +208,24 @@ ros2 interface show vision_msgs/msg/Detection2D</code></pre>
         좌표 순서와 정규화 해제는 백엔드 안에서 끝낸다. 이 계약 덕분에 §3-4 의 <code>FakeBackend</code> 로 하드웨어 없이 ROS 쪽을 먼저 검증할 수 있다.</p>
       </div>
 
-      <h3>2-7. 이 노드의 언어 — C++ 판과 Python 판</h3>
-      <p>이 노드는 프로젝트의 주 언어인 C++ 로 쓴다. HailoRT 의 본체는 C/C++ 라이브러리 <code>libhailort</code> 이고, Python API(<code>hailo_platform</code>)는 그 위의 바인딩이다.
-      같은 노드를 Python 으로 쓴 판이 <a href="08c-1-hailo-python.html">08c-1</a> 이다. 설명과 계약(§2-6)은 같고, 둘 중 하나만 하면 된다.</p>
+      <h3>2-7. 이 노드의 언어 — C++</h3>
+      <p>이 노드는 프로젝트의 주 언어인 C++ 로 쓴다. HailoRT 의 본체는 C/C++ 라이브러리 <code>libhailort</code> 이고, Python API(<code>hailo_platform</code>)는 그 위의 바인딩이다.</p>
+      <div class="callout note"><span class="ct">이 가이드의 Hailo 노드는 C++ 로만 쓴다 — Python 판은 쓸 수 없다</span>
+        <p>컨테이너에서는 Hailo 의 Python API 를 쓸 수 없다. Hailo Developer Zone 은 HailoRT 4.23.0 의 aarch64 Python wheel 을 cp311(Python 3.11)부터 제공한다. cp310 은 Windows 용만 있다(2026-12-09 확인). 컨테이너의 Python 은 ROS Humble 이 쓰는 3.10 이라 cp311 wheel 을 설치할 수 없다.</p>
+        <p>HailoRT 소스에서 Python 3.10 용 바인딩을 직접 빌드하는 방법은 있다. 이 가이드는 그 방법을 쓰지 않는다. Hailo 노드가 C++ 기반이라 컨테이너에 Python 바인딩이 필요 없기 때문이다.</p>
+      </div>
+      <p>C++ 노드를 항목별로 정리하면 다음과 같다.</p>
       <div class="tbl"><table class="compact">
-        <thead><tr><th>항목</th><th>C++ 판 (이 쪽)</th><th>Python 판 (08c-1)</th></tr></thead>
+        <thead><tr><th>항목</th><th>C++ 노드 (이 쪽)</th></tr></thead>
         <tbody>
-          <tr><td>추론 속도</td><td colspan="2">같다 — 연산은 칩이 한다</td></tr>
-          <tr><td>노드가 하는 일</td><td colspan="2">같다 — 리사이즈·박스 디코드·메시지 채우기</td></tr>
-          <tr><td>컨테이너 준비물</td><td>HailoRT .deb (§2-8)</td><td>.deb + Python 버전에 맞는 wheel (08c-1 §2-8)</td></tr>
-          <tr><td>버전 어긋남이 드러나는 때</td><td>빌드 — <code>find_package(HailoRT … EXACT)</code> (§2-8)</td><td>실행 — 장치를 열 때</td></tr>
-          <tr><td>참고 예제</td><td>있다 (§3-3)</td><td>가장 많다</td></tr>
-          <tr><td>08b 와의 관계</td><td>08b 의 <code>cv::Mat</code> 전처리·좌표 역변환 코드를 그대로 가져다 쓸 수 있다</td><td>같은 일을 numpy 로 다시 쓴다</td></tr>
+          <tr><td>노드가 하는 일</td><td>리사이즈·박스 디코드·메시지 채우기. 추론 연산은 칩이 한다</td></tr>
+          <tr><td>컨테이너 준비물</td><td>HailoRT .deb (§2-8)</td></tr>
+          <tr><td>버전 어긋남이 드러나는 때</td><td>빌드 — <code>find_package(HailoRT … EXACT)</code> (§2-8)</td></tr>
+          <tr><td>참고 예제</td><td>있다 (§3-3)</td></tr>
+          <tr><td>08b 와의 관계</td><td>08b 의 <code>cv::Mat</code> 전처리·좌표 역변환 코드를 그대로 가져다 쓸 수 있다</td></tr>
         </tbody>
       </table></div>
-      <p>두 판은 토픽·메시지·파라미터 이름이 같으므로 하위 노드는 어느 판인지 모른다.</p>
+      <p>토픽·메시지·파라미터 이름은 08b 와 같으므로 하위 노드는 어느 백엔드인지 모른다.</p>
 
       <h3>2-8. 컨테이너에 필요한 것 — 같은 버전의 HailoRT .deb</h3>
       <p>C++ 노드는 HailoRT 의 C++ 라이브러리(<code>libhailort</code>)와 헤더를 직접 쓴다. 둘은 HailoRT <code>.deb</code> 하나에 들어 있다 — 실제로 들어 있는지는 §3-3 에서 <code>dpkg -L</code> 로 확인한다. 맞출 것은 HailoRT 버전 하나다.</p>
@@ -232,7 +235,6 @@ ros2 interface show vision_msgs/msg/Detection2D</code></pre>
       <p>C++ 에서는 이 버전 락을 <strong>빌드 시점</strong>에 검사할 수 있다. <code>CMakeLists.txt</code> 에 <code>find_package(HailoRT 4.23.0 EXACT REQUIRED)</code> 처럼 버전과 <code>EXACT</code> 를 적으면,
       컨테이너의 HailoRT 가 없거나 버전이 다를 때 <code>colcon build</code> 가 그 줄에서 멈춘다. 실행해서 "No Hailo device found" 를 보기 전에 어긋남이 드러난다.</p>
       <p>이 검사는 <strong>컨테이너의 라이브러리 버전만</strong> 본다. 호스트 드라이버와의 일치는 여전히 §3-1 의 양쪽 <code>identify</code> 비교로 확인한다. 호스트를 업그레이드하면 Dockerfile 의 <code>HAILORT_VERSION</code> 과 이 줄을 함께 고친다.</p>
-      <p>Python wheel(cp310)은 C++ 노드에는 필요 없다. Python 판(08c-1 · 08d-1)이 쓰므로 §3-1 의 Dockerfile 블록에 함께 둔다. C++ 판만 한다면 wheel 두 줄은 빼도 된다. wheel 이 Python 버전마다 다른 이유는 08c-1 §2-8 에 있다.</p>
 
       <h3>2-9. 검출 결과를 주행에 쓰려면 — 08d 예고</h3>
       <pre class="diagram"><code>   검출 박스 (픽셀)  ─┐
@@ -255,19 +257,21 @@ sudo /usr/sbin/modinfo hailo_pci | grep -E '^version'   # modinfo 는 /usr/sbin 
 dpkg -l | grep -i hailo | awk '{print $2, $3}'
 ls -l /dev/hailo0                       # 쉼표 앞이 major 번호 (부팅마다 바뀔 수 있다 — 4번)</code></pre>
           출력의 HailoRT 버전을 <code>hardware/INVENTORY.md</code> 5절에 <strong>그대로</strong> 붙여 넣는다.</li>
-        <li><strong>같은 버전의 컨테이너용 패키지 확보.</strong> Hailo Developer Zone 에서 HailoRT <em>정확히 같은 버전</em>의 두 파일을 받아 Mac 의 <code>docker/</code> 아래에 둔다. 두 파일은 <code>hailort_&lt;ver&gt;_arm64.deb</code> 와 <code>hailort-&lt;ver&gt;-cp310-cp310-linux_aarch64.whl</code> 이다. C++ 노드(08c · 08d)는 .deb 만 쓰고, wheel 은 Python 판(08c-1 · 08d-1)이 쓴다(§2-8).
-          <code>.gitignore</code> 에 <code>docker/*.deb</code>, <code>docker/*.whl</code> 을 추가한다. 수십 MB 짜리 바이너리를 커밋하지 않기 위해서다.</li>
+        <li><strong>같은 버전의 컨테이너용 패키지 확보.</strong> Hailo Developer Zone 에서 HailoRT <em>정확히 같은 버전</em>의 <code>hailort_&lt;ver&gt;_arm64.deb</code>(Ubuntu package (deb) for arm64)를 받아 Mac 의 <code>docker/</code> 아래에 둔다. Python wheel 은 받지 않는다(§2-7).
+          <code>.gitignore</code> 에 <code>docker/*.deb</code> 를 추가한다. 수십 MB 짜리 바이너리를 커밋하지 않기 위해서다.</li>
         <li><strong>Dockerfile 3-B 블록 활성화하기.</strong> <em>02 단계 §2-2 의 A 절차다. B 방법은 이 항목과 5번의 빌드 대신 아래 팁대로 컨테이너에서 설치한다.</em> <span class="tag mac">Mac</span> 에서 <code>docker/Dockerfile</code> 의 주석 블록을 아래로 바꾼다. 비root 사용자 전환 블록(Dockerfile 의 <code># ── 4. 비root 사용자</code>) <em>앞</em>에 있어야 한다.
           <pre><code class="lang-bash"># ── 3-B. HailoRT (08c단계) ───────────────────────────────────────────────
 #  !! 버전을 추측해서 넣지 말 것 !!  호스트 `hailortcli fw-control identify` 와 정확히 일치.
-ARG HAILORT_VERSION=4.23.0                       # ← INVENTORY.md 5절의 값 (2026-09-13 실측). 호스트 업그레이드 후 재확인
+#  값 = INVENTORY.md 5절 (2026-09-13 실측). 호스트 업그레이드 후 재확인.
+#  주석은 줄 끝에 붙이지 않는다 — Dockerfile 은 줄 맨 앞의 # 만 주석으로 읽는다.
 # .deb  = libhailort · 헤더 · CMake 설정 · hailortcli — C++ 노드(§3-4)가 링크한다
+# .deb 의 postinst 는 /.dockerenv 가 없으면 systemctl 로 hailort.service 를 켜려 한다.
+# 빌드 중에는 이 파일이 없을 수 있고 컨테이너에는 systemd 가 없어 설치가 실패하므로 먼저 만든다.
+ARG HAILORT_VERSION=4.23.0
 COPY hailort_${HAILORT_VERSION}_arm64.deb /tmp/hailort.deb
-# .whl  = Python 바인딩 — Python 판(08c-1 · 08d-1)만 쓴다. C++ 판만 한다면 이 줄과 pip 줄을 뺀다
-COPY hailort-${HAILORT_VERSION}-cp310-cp310-linux_aarch64.whl /tmp/hailort.whl
-RUN apt-get update &amp;&amp; apt-get install -y --no-install-recommends /tmp/hailort.deb \
- &amp;&amp; pip3 install --no-cache-dir /tmp/hailort.whl \
- &amp;&amp; rm -f /tmp/hailort.deb /tmp/hailort.whl &amp;&amp; rm -rf /var/lib/apt/lists/*</code></pre>
+RUN touch /.dockerenv \
+ &amp;&amp; apt-get update &amp;&amp; apt-get install -y --no-install-recommends /tmp/hailort.deb \
+ &amp;&amp; rm -f /tmp/hailort.deb &amp;&amp; rm -rf /var/lib/apt/lists/*</code></pre>
           받은 파일 이름이 다르면 <code>COPY</code> 줄을 실제 이름에 맞춘다. 파일 이름을 짐작해서 쓰지 않는다.</li>
         <li><strong>cgroup 규칙.</strong> <code>docker/docker-compose.yml</code> 의 <code>device_cgroup_rules</code> 에는 이 줄이 이미 들어 있다(02 단계). <code>/dev/hailo0</code> 의 major 는 부팅마다 바뀔 수 있어 번호 대신 <code>.env</code> 의 <code>HAILO_MAJOR</code> 를 읽는다. 부팅 때 <code>docker/majors.sh</code> 가 적는다(02 §2-3). 1번의 major 와 같은지는 <code>cd ~/ros2_rpi5/docker &amp;&amp; ./majors.sh --check</code> 로 본다.
           <pre><code class="lang-yaml">  device_cgroup_rules:
@@ -281,8 +285,7 @@ cd ~/ros2_rpi5/docker &amp;&amp; docker compose build
 hailortcli fw-control identify                                   # 호스트
 docker compose run --rm dev hailortcli fw-control identify       # 컨테이너
 docker compose run --rm dev hailortcli scan                      # 컨테이너에서 장치가 보이는가
-docker compose run --rm dev dpkg -l hailort                      # 컨테이너 — C++ 노드가 링크할 라이브러리 버전
-docker compose run --rm dev python3 -c "import hailo_platform as hp; print(hp.__version__)"   # wheel — Python 판(08c-1 · 08d-1)용</code></pre>
+docker compose run --rm dev dpkg -l hailort                      # 컨테이너 — C++ 노드가 링크할 라이브러리 버전</code></pre>
           <strong>출력의 버전이 전부 같아야 한다.</strong> 다르면 이 단계는 진행할 수 없다.</li>
       </ol>
       <div class="callout note"><span class="ct">컨테이너에서 <code>hailortcli scan</code> 이 permission denied 를 출력하면</span>
@@ -290,9 +293,9 @@ docker compose run --rm dev python3 -c "import hailo_platform as hp; print(hp.__
         <code>KERNEL=="hailo*", GROUP="video", MODE="0660"</code> 같은 줄을 추가해 컨테이너 사용자(video 그룹)가 열 수 있게 한다 (01 단계 udev 적용 절차 반복).
         <code>/dev</code> 전체가 마운트되므로 노드 자체는 보이지만, <strong>보이는 것과 열 수 있는 것은 다르다.</strong></p>
       </div>
-      <div class="callout tip"><span class="ct">B(시스템 경로 볼륨)로 할 때 — 컨테이너 안에서 .deb/.whl 을 직접 설치</span>
-        <p>3번(3-B 블록)과 5번의 빌드 대신, 받은 두 파일을 컨테이너에서 보이는 마운트 경로(예: <code>/ros2_ws</code> 아래)에 두고 컨테이너에서
-        <code>sudo apt-get install -y ./hailort_&lt;ver&gt;_arm64.deb</code> 와 <code>pip3 install ./hailort-&lt;ver&gt;-cp310-cp310-linux_aarch64.whl</code> 로 설치한다. 검증(양쪽 <code>identify</code> 비교)은 같다.
+      <div class="callout tip"><span class="ct">B(시스템 경로 볼륨)로 할 때 — 컨테이너 안에서 .deb 를 직접 설치</span>
+        <p>3번(3-B 블록)과 5번의 빌드 대신, 받은 .deb 를 컨테이너에서 보이는 마운트 경로(예: <code>/ros2_ws</code> 아래)에 두고 컨테이너에서
+        <code>sudo apt-get install -y ./hailort_&lt;ver&gt;_arm64.deb</code> 로 설치한다. 검증(양쪽 <code>identify</code> 비교)은 같다.
         시스템 경로 볼륨이 없는 기본 구성에서는 이 설치가 컨테이너 재생성 시 사라진다 (02 단계 §2-2).</p>
       </div>
 
@@ -473,7 +476,7 @@ public:
     const auto model_path = this-&gt;get_parameter("model_path").as_string();
     conf_thr_ = this-&gt;get_parameter("conf_threshold").as_double();
     class_filter_ = this-&gt;get_parameter("class_filter").as_string_array();
-    // 빈 문자열은 지운다 — Python 판(08c-1)과 같다. YAML 의 class_filter: [''] 는 "필터 없음"이다
+    // 빈 문자열은 지운다 — YAML 의 class_filter: [''] 는 "필터 없음"이다
     class_filter_.erase(std::remove(class_filter_.begin(), class_filter_.end(), std::string{}),
                         class_filter_.end());
     load_names(this-&gt;get_parameter("names_path").as_string());
@@ -682,7 +685,6 @@ ros2 topic echo /detections --once         HAILO_MONITOR=1 …   # ↓ 아래 �
         <li>임계값: <code>.hef</code> 에 고정된 임계값 위에서 노드의 <code>conf_threshold</code> 가 한 번 더 거른다(§2-6).</li>
       </ul>
       <p>검출 개수 차이를 이 두 원인으로 설명할 수 있어야 이 단계가 끝난다.</p>
-      <p>08c-1 의 Python 판도 했다면 표에 열을 하나 더해 적는다. 추론은 칩이 하므로 두 판의 차이는 노드 쪽 처리(색 변환·리사이즈·메시지)에서만 나온다.</p>
 
       <h3>3-6. 대안 B — 호스트 파이프라인 + 브리지 (막혔을 때의 우회로)</h3>
       <pre class="diagram"><code>  [ Pi 호스트 ]                                            [ 컨테이너 ]
@@ -755,8 +757,8 @@ hailortcli monitor                      # Pi 호스트 — 추론 프로세스�
         <div class="ans">큐에 초당 15프레임씩 쌓여 지연이 무한히 증가한다. 1분 뒤에는 30초 전 영상을 보고 판단하게 된다. 주행 중이면 사고로 이어진다.
         구독 depth 를 1 로 두고 처리 중 들어온 프레임은 버려서 <strong>항상 최신 프레임만</strong> 처리해야 한다.</div></details>
       <details class="quiz"><summary>4. 호스트를 <code>apt upgrade</code> 했더니 "No Hailo device found" 가 났다. 원인은?</summary>
-        <div class="ans">호스트의 <code>hailo_pci</code> 드라이버와 HailoRT 가 업그레이드됐지만 컨테이너의 <code>libhailort</code>/wheel 은 그대로라 버전이 어긋난 것.
-        같은 버전의 .deb/.whl 을 받아 컨테이너 쪽을 맞춘다 — A: Dockerfile 의 <code>HAILORT_VERSION</code> 을 바꿔 재빌드, B: 컨테이너에서 설치 (02 단계 §2-2). ROS 코드는 원인이 아니다.</div></details>
+        <div class="ans">호스트의 <code>hailo_pci</code> 드라이버와 HailoRT 가 업그레이드됐지만 컨테이너의 <code>libhailort</code> 는 그대로라 버전이 어긋난 것.
+        같은 버전의 .deb 를 받아 컨테이너 쪽을 맞춘다 — A: Dockerfile 의 <code>HAILORT_VERSION</code> 을 바꿔 재빌드, B: 컨테이너에서 설치 (02 단계 §2-2). ROS 코드는 원인이 아니다.</div></details>
       <details class="quiz"><summary>5. "전방 1.2 m 에 사람이 있다"를 알려면 카메라와 라이다는 각각 무엇을 담당하는가?</summary>
         <div class="ans">카메라(+Hailo)는 <strong>"무엇인가"</strong>(사람)를, 라이다는 <strong>"얼마나 먼가"</strong>(1.2 m)를 담당한다. 두 정보를 합치려면 <code>stereo_left_optical_link</code> 와 <code>laser_link</code> 사이 TF 가 정확해야 한다. 08d 에서는 임시 지그를 자로 잰 값(<code>NOMINAL(ruler)</code>)으로 쓰고, <a href="09a-assembly-gate.html">09a</a>에서 장착 뒤 잰 <code>MEASURED</code> 로 다시 검증한다. 융합은 08d 에서 다룬다(08d §2-3).</div></details>
       <details class="quiz"><summary>6. <code>.hef</code> 와 ONNX 의 출력 형식 차이가 노드 구조에 어떤 영향을 주는가?</summary>
@@ -768,7 +770,7 @@ hailortcli monitor                      # Pi 호스트 — 추론 프로세스�
         같은 버전의 .deb 를 넣는다(§3-1). 이 검사는 컨테이너 쪽만 보므로, 호스트 드라이버와의 일치는 양쪽 <code>identify</code> 비교로 따로 확인한다(§2-8).</div></details>
       <details class="quiz"><summary>8. 이 단계에서 overlay 노드와 감독 노드를 한 줄도 고치지 않은 것이 왜 중요한가?</summary>
         <div class="ans">인터페이스(<code>/detections</code>, <code>vision_msgs/Detection2DArray</code>, 같은 파라미터 이름)가 계약이고 백엔드는 그 계약의 구현이기 때문이다.
-        하위 노드는 백엔드에 의존하지 않으므로 CPU ↔ Hailo 교체가 런치 인자 하나로 끝난다. 03 단계의 "느슨한 결합"이 실제로 시간을 절약해 준 첫 사례다. Python 판(08c-1)으로 바꾸거나 다른 가속기로 옮겨도 마찬가지다.</div></details>
+        하위 노드는 백엔드에 의존하지 않으므로 CPU ↔ Hailo 교체가 런치 인자 하나로 끝난다. 03 단계의 "느슨한 결합"이 실제로 시간을 절약해 준 첫 사례다. 다른 가속기로 옮겨도 마찬가지다.</div></details>
 
       <h2 id="footnotes">각주</h2>
       <p class="small">본문의 작은 번호를 누르면 여기로 온다. 본문에서 뺀 배경 설명을 모았다. ↩ 를 누르면 본문으로 돌아간다.</p>

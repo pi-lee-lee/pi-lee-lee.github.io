@@ -50,6 +50,7 @@ Hailo-8 펌웨어           4.23.0                 hailortcli (확인 명령)
 </ul>
 <h3 id="s2-2">2-2. 컨테이너에 필요한 것은 패키지 하나다</h3>
 <p>HailoRT 의 데비안 패키지 <code>hailort_&lt;버전&gt;_arm64.deb</code> 하나면 된다. 그 안에 C++ 노드가 쓰는 네 가지가 들어 있다.</p>
+<p>Python wheel 은 넣지 않는다. 이 가이드의 Hailo 노드는 C++ 로만 쓰고, 컨테이너에서 Hailo Python API 는 쓸 수 없다. 컨테이너의 Python 은 3.10 인데, Developer Zone 은 aarch64 wheel 을 Python 3.11 용부터 제공한다(2026-12-09 확인). 소스에서 바인딩을 빌드하는 방법은 있지만 C++ 노드에는 필요 없다.</p>
 <ul>
   <li>라이브러리 <code>libhailort.so</code></li>
   <li>헤더 <code>hailo/hailort.hpp</code></li>
@@ -83,9 +84,12 @@ ls -l /dev/hailo0                                        # crw-rw-rw- ... 510, 0
 <p><code>docker/Dockerfile</code> 에서 <code># ── 3-B. HailoRT</code> 로 시작하는 주석 블록을 아래로 바꾼다. 비root 사용자 블록(<code># ── 4.</code>) 앞에 있어야 한다.</p>
 <pre><code class="lang-text"># ── 3-B. HailoRT — camera guide C7 ─────────────────────────────────────────────
 #  The version must equal the host's `hailortcli fw-control identify` (hardware/INVENTORY.md section 5).
+#  The .deb postinst runs systemctl (to start hailort.service) unless /.dockerenv exists.
+#  The build may not have that file and the container has no systemd, so create it first.
 ARG HAILORT_VERSION=4.23.0
 COPY hailort_${HAILORT_VERSION}_arm64.deb /tmp/hailort.deb
-RUN apt-get update &amp;&amp; apt-get install -y --no-install-recommends /tmp/hailort.deb \
+RUN touch /.dockerenv \
+ &amp;&amp; apt-get update &amp;&amp; apt-get install -y --no-install-recommends /tmp/hailort.deb \
  &amp;&amp; rm -f /tmp/hailort.deb &amp;&amp; rm -rf /var/lib/apt/lists/*</code></pre>
 <h3 id="s3-4">3-4. compose — 장치 규칙과 모델 마운트 <span class="tag mac">Mac</span></h3>
 <p><code>docker/docker-compose.yml</code> 의 <code>device_cgroup_rules</code> 에 <code>'c ${HAILO_MAJOR:?...}:* rmw'</code> 줄이 이미 있다. major 는 부팅마다 바뀔 수 있어 번호 대신 <code>docker/.env</code> 의 값을 읽고, 그 값은 부팅 때 <code>docker/majors.sh</code> 가 적는다(02 §2-3). 3-1 의 major 와 같은지는 <span class="tag pi">Pi</span> <code>cd ~/ros2_rpi5/docker &amp;&amp; ./majors.sh --check</code> 로 본다. 그리고 <code>volumes</code> 에 모델 디렉터리를 읽기 전용으로 마운트하는 줄을 더한다.</p>

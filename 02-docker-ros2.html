@@ -125,10 +125,10 @@
           <tr><td>07</td><td><code>ros-humble-rplidar-ros</code></td><td>§3-3 블록</td></tr>
           <tr><td>08</td><td><code>camera_ros</code> + Raspberry Pi 포크 libcamera</td><td>소스 빌드. 08 단계에서 Dockerfile 에 별도 단계를 추가하고 재빌드</td></tr>
           <tr><td>08a·08b</td><td><code>ros-humble-cv-bridge</code>, <code>image-transport(-plugins)</code>, <code>vision-msgs</code>, <code>libopencv-dev</code>, <code>python3-opencv</code></td><td>§3-3 블록</td></tr>
-          <tr><td>08b (Python 트랙)</td><td><code>ultralytics</code> (PyTorch 포함, 수 GB)</td><td><strong>Mac 의 venv</strong>. 모델 확인·ONNX(신경망 모델 교환 형식) 내보내기는 Mac 에서 하고 결과 파일만 Pi 로</td></tr>
-          <tr><td>08c</td><td>HailoRT .deb (C++ 노드) + Python wheel (Python 판 08c-1 · 08d-1 만) — <strong>호스트 드라이버와 같은 버전</strong></td><td>Dockerfile 의 3-B 블록 주석 해제 (08c 단계). §2-5 참조</td></tr>
+          <tr><td>08b (Python 트랙)</td><td><code>ultralytics</code> (PyTorch 포함, 수 GB)</td><td><strong>Mac 의 venv <code>~/.venvs/yolo</code></strong>. 모델 확인·ONNX(신경망 모델 교환 형식) 내보내기는 Mac 에서 하고 결과 파일만 Pi 로</td></tr>
+          <tr><td>08c</td><td>HailoRT .deb (C++ 노드) — <strong>호스트 드라이버와 같은 버전</strong></td><td>Dockerfile 의 3-B 블록 주석 해제 (08c 단계). §2-5 참조</td></tr>
           <tr><td>09 ~ 11</td><td><code>ros-humble-slam-toolbox</code>, <code>navigation2</code>, <code>nav2-bringup</code></td><td>§3-3 블록</td></tr>
-          <tr><td>수시</td><td>Python 패키지 (<code>pyserial</code> 등)</td><td>Dockerfile 의 <code>pip3 install</code> 줄</td></tr>
+          <tr><td>수시</td><td>Python 패키지 (<code>pyserial</code> 등)</td><td>Dockerfile 의 <code># ── 3. 파이썬 의존성</code> 블록. apt 의 <code>python3-*</code> 패키지로 넣는다(<code>pyserial</code> = <code>python3-serial</code>). apt 에 없는 것만 <code>pip3 install</code> 로 넣는다</td></tr>
         </tbody>
       </table></div>
 
@@ -247,7 +247,7 @@ hailortcli fw-control identify | grep -i version
 
 # ② 컨테이너 쪽 HailoRT 를 그 버전으로 맞춘다 (08c 단계, §2-2 의 A/B 중 쓰는 방식으로)
 #    A: Dockerfile 3-B 블록의 ARG HAILORT_VERSION=4.xx.y  ← 호스트에서 확인한 값 → 빌드
-#    B: 컨테이너에서 같은 버전의 .deb / .whl 을 설치
+#    B: 컨테이너에서 같은 버전의 .deb 를 설치
 
 # ③ 호스트를 업그레이드한 뒤에는 반드시 재확인하고, 다르면 ②를 새 버전으로 다시 한다
 hailortcli fw-control identify                                   # 호스트
@@ -455,7 +455,7 @@ docker compose --profile robot up      # 로봇 본체 기동 (bringup 서비스
         "패키지가 이미지에 있는가"는 <code>ros2 pkg list | grep …</code> 로 바로 확인할 수 있다.</div></details>
       <details class="quiz"><summary>7. 호스트를 <code>apt upgrade</code> 한 뒤 컨테이너에서 Hailo 가 "No Hailo device found" 를 낸다. ROS 코드는 안 건드렸다. 무엇을 보는가?</summary>
         <div class="ans">호스트의 <code>hailo_pci</code> 드라이버/HailoRT 가 업그레이드됐지만 컨테이너의 <code>libhailort</code> 는 그대로라 버전이 어긋난 것. 호스트와 컨테이너에서 각각 <code>hailortcli fw-control identify</code> 를 쳐 비교하고,
-        다르면 컨테이너 쪽을 호스트 버전으로 맞춘다 — A: Dockerfile 의 <code>HAILORT_VERSION</code> 을 새 값으로 바꿔 재빌드, B: 컨테이너에서 같은 버전 .deb/.whl 설치. <code>/dev/hailo0</code> 이 보이는 것과 장치를 "인식"하는 것은 다른 문제다.</div></details>
+        다르면 컨테이너 쪽을 호스트 버전으로 맞춘다 — A: Dockerfile 의 <code>HAILORT_VERSION</code> 을 새 값으로 바꿔 재빌드, B: 컨테이너에서 같은 버전 .deb 설치. <code>/dev/hailo0</code> 이 보이는 것과 장치를 "인식"하는 것은 다른 문제다.</div></details>
       <details class="quiz"><summary>8. compose 에 <code>ipc: host</code> 가 있는데도 640×360 카메라 영상이 초당 30 장 중 일부만 도착한다. <code>camera_info</code> 는 30 장 다 온다. 왜이고, 무엇을 확인하는가?</summary>
         <div class="ans">영상 한 장(691,200 B)이 Fast DDS 의 기본 공유 메모리 구획(512 KB)보다 커서 UDP 로 갔고, 소켓 수신 버퍼(기본 212,992 B)에서 조각이 넘쳐 영상째 버려진 것이다. <code>camera_info</code> 는 작아서 구획에 들어가므로 영향이 없다.
         확인은 셋이다 — 컨테이너에서 <code>printenv | grep FASTRTPS</code> 로 설정 파일 경로가 잡혔는지, 호스트에서 <code>ls -l /dev/shm/fastrtps_*</code> 의 크기가 16802336 인지, <code>/proc/net/snmp</code> 의 <code>Udp</code> 줄 <code>RcvbufErrors</code> 가 영상을 받는 동안 늘어나는지. 이미 떠 있던 컨테이너는 compose 를 바꿔도 그대로이므로 다시 만들어야 적용된다.</div></details>

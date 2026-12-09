@@ -479,12 +479,12 @@ if __name__ == '__main__':
 scp 'pi5:ros2_rpi5/ros2_ws/calib/*.jpg' ~/ros2_rpi5/calib/all/
 ls ~/ros2_rpi5/calib/all | wc -l      # 5번에서 저장한 장수와 같아야 한다</code></pre></li>
         <li><strong>쓸 프레임을 고른다.</strong> <span class="tag mac">Mac</span> 1800장을 모두 계산에 넣지 않는다. 대부분 서로 거의 같은 자세라 결과를 좋게 하지 않고 계산만 느려지며, 움직이는 동안의 프레임은 결과를 나쁘게 한다. 아래 스크립트를 <code>scripts/camera/pick_calib_frames.py</code> 로 저장해 실행한다.
-          <p>이 단계부터 쓰는 스크립트는 OpenCV · NumPy · PyYAML 이 필요하다. macOS 의 <code>python3</code> 에는 이 셋이 없고, Homebrew 파이썬은 <code>pip install</code> 로 시스템에 바로 설치하는 것을 막는다. 그래서 가상 환경 하나를 만들어 그 안에 설치하고, 스크립트는 그 환경의 파이썬으로 실행한다. 만드는 것은 한 번만 한다.</p>
-          <pre><code class="lang-bash">python3 -m venv ~/.venvs/calib
-~/.venvs/calib/bin/pip install opencv-python numpy pyyaml
-~/.venvs/calib/bin/python -c "import cv2, yaml; print(cv2.__version__)"   # 버전 번호가 나오면 된다</code></pre>
+          <p>이 단계부터 쓰는 스크립트는 OpenCV · NumPy · PyYAML 이 필요하다. macOS 의 <code>python3</code> 에는 이 셋이 없고, Homebrew 파이썬은 <code>pip install</code> 로 시스템에 바로 설치하는 것을 막는다. 그래서 가상 환경 하나를 만들어 그 안에 설치하고, 스크립트는 그 환경의 파이썬으로 실행한다. 만드는 것은 한 번만 한다. Mac 의 파이썬 도구(펌웨어 쪽의 pyserial 포함)는 모두 이 환경 <code>~/.venvs/tools</code> 하나를 쓰고, YOLO 도구만 <code>~/.venvs/yolo</code> 로 따로 둔다(08b).</p>
+          <pre><code class="lang-bash">python3 -m venv ~/.venvs/tools
+~/.venvs/tools/bin/pip install opencv-python numpy pyyaml
+~/.venvs/tools/bin/python -c "import cv2, yaml; print(cv2.__version__)"   # 버전 번호가 나오면 된다</code></pre>
           <pre><code class="lang-bash">cd ~/ros2_rpi5
-~/.venvs/calib/bin/python scripts/camera/pick_calib_frames.py --src calib/all --dst calib/picked --cols 8 --rows 6
+~/.venvs/tools/bin/python scripts/camera/pick_calib_frames.py --src calib/all --dst calib/picked --cols 8 --rows 6
 #   검출 ____ 장 / 멈춘 프레임 ____ 장 / 고른 프레임 ____ 장   ← 고른 프레임이 20장 이상이어야 한다
 open calib/picked                        # 보드가 화면 곳곳 · 여러 기울기로 담겼는지 눈으로 본다</code></pre>
           고르는 기준은 셋이다. ① 체커보드 코너가 모두 검출됐다. ② <strong>멈춰 있었다</strong> — 바로 앞 프레임에 비해 코너가 평균 <code>--max-move</code>(기본 2.0 px) 이하로 움직였다. 손으로 들면 멈춘 순간에도 손 떨림으로 코너가 1 ~ 2 px 씩 움직인다 — 2026-11-23 녹화에서 프레임당 이동의 중앙값은 3.6 px, 하위 10 % 가 0.9 px 였고, 0.5 px 이하인 프레임은 1801장 중 29장뿐이었다. 2.0 px 에서 롤링 셔터의 비뚤어짐은 화면 전체 높이에서 약 1 px(18 ms ÷ 33 ms × 2 px), 화면의 절반을 차지하는 보드 위에서는 약 0.5 px 다(추정). 같은 녹화를 1.0 · 1.5 · 2.0 px 로 계산하면 fx 차이는 0.3 % 안이고 RMS 는 0.12 ~ 0.18 px 였다. ③ <strong>이미 고른 프레임과 자세가 다르다</strong> — 보드의 화면 위치 · 크기 · 기울기를 숫자 다섯 개로 나타내 거리가 <code>--min-diff</code> 보다 먼 것만 더한다. 그중 가장 선명한 프레임부터 고른다.
@@ -493,7 +493,7 @@ open calib/picked                        # 보드가 화면 곳곳 · 여러 기
 """pick_calib_frames.py — 녹화한 프레임에서 캘리브레이션에 쓸 프레임을 고른다 (3-9 의 7번).
 
 Mac 에서:
-    ~/.venvs/calib/bin/python scripts/camera/pick_calib_frames.py --src calib/all --dst calib/picked --cols 8 --rows 6
+    ~/.venvs/tools/bin/python scripts/camera/pick_calib_frames.py --src calib/all --dst calib/picked --cols 8 --rows 6
 
   ① 코너 검출  ② 앞 프레임 대비 코너 이동 ≤ max-move [px] (멈춘 프레임)  ③ 이미 고른 것과 자세가 다르다
   ②·③ 을 통과한 것 중 선명한 순서로, 최대 max 장을 dst 로 복사한다.
@@ -574,7 +574,7 @@ if __name__ == '__main__':
     main()</code></pre></li>
         <li><strong>Mac 에서 계산한다.</strong> <span class="tag mac">Mac</span> 7번에서 만든 가상 환경으로 아래 스크립트를 <code>scripts/camera/calibrate_camera.py</code> 로 저장해 실행한다. 입력은 7번에서 고른 프레임이다.
           <pre><code class="lang-bash">cd ~/ros2_rpi5
-~/.venvs/calib/bin/python scripts/camera/calibrate_camera.py --images 'calib/picked/*.jpg' --cols 8 --rows 6 --square ____ \
+~/.venvs/tools/bin/python scripts/camera/calibrate_camera.py --images 'calib/picked/*.jpg' --cols 8 --rows 6 --square ____ \
     --out ros2_ws/src/rpi5_bringup/config/camera_info.yaml</code></pre>
           <code>--square</code> 에는 4번에서 구한 한 칸의 길이를 미터로 넣는다(4번에서 읽고 자로 확인한 값).</li>
       </ol>
@@ -583,8 +583,8 @@ if __name__ == '__main__':
 """calibrate_camera.py — 체커보드 사진들로 카메라 내부 파라미터를 구해 ROS camera_info YAML 로 저장한다.
 
 Mac 에서:
-    (가상 환경 ~/.venvs/calib 에 opencv-python numpy pyyaml 설치 — 7번)
-    ~/.venvs/calib/bin/python scripts/camera/calibrate_camera.py --images 'calib/*.jpg' --cols 8 --rows 6 --square 0.025 \
+    (가상 환경 ~/.venvs/tools 에 opencv-python numpy pyyaml 설치 — 7번)
+    ~/.venvs/tools/bin/python scripts/camera/calibrate_camera.py --images 'calib/*.jpg' --cols 8 --rows 6 --square 0.025 \
         --out ros2_ws/src/rpi5_bringup/config/camera_info.yaml
 
   cols/rows = 체커보드 '내부 코너' 개수 (칸 수가 아니다).  square = 한 칸의 실측 길이 [m].
