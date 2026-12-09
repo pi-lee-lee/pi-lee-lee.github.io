@@ -36,7 +36,7 @@
 <h2 id="overview">1. 개요</h2>
 <pre class="diagram"><code>Mac (Python, ultralytics)                        Pi 컨테이너 (C++, OpenCV DNN) — C6
 yolov8n.pt 로 사진 한 장 검출  ← 정답              /stereo/left/image_raw
-ONNX 로 내보내기 (opset 12)   ──── scp ────►       yolo_detector: 레터박스 → 추론 → 후처리
+ONNX 내보내기 + 4.5.4 변환    ──── scp ────►       yolo_detector: 레터박스 → 추론 → 후처리
 입출력 모양 확인 [1,84,8400]                       /detections</code></pre>
 <p>Mac 에서 하는 이유는 둘이다. ultralytics 는 PyTorch 를 함께 설치해 수 GB 를 차지하고, Pi 의 CPU 로 PyTorch 추론을 하면 C6 의 검출기보다도 느리다. 모델을 고르고 확인하고 내보내는 일은 Mac 이 빠르고, Pi 에는 결과 파일만 보낸다.</p>
 <p>모델은 <code>yolov8n</code>(n = nano, 가장 작은 판)이다. COCO 데이터셋의 80 종류(person, bicycle, car, …, chair, couch, dog, cat …)로 학습되어 있다. 실내 주행에 필요한 사람 · 의자 · 반려동물은 들어 있다. Hailo 쪽(C7 · C8)도 같은 계열(yolov8)의 모델을 쓴다.</p>
@@ -67,10 +67,19 @@ pad_x = (S − new_w) / 2,  pad_y = (S − new_h) / 2          → 0, 140
 </tbody></table></div>
 <h3 id="s2-4">2-4. ONNX 내보내기 옵션</h3>
 <p>컨테이너의 OpenCV 는 4.5.4 다. 최신 연산자 집합으로 내보낸 파일은 이 판이 읽지 못할 수 있다. 그래서 <code>opset=12</code>, <code>simplify=True</code>, <code>dynamic=False</code> 로 고정한다. 그래도 로드에 실패하면 C6 의 표를 본다.</p>
+<p>옵션을 맞춰도 출력 바로 앞의 두 연산은 OpenCV 4.5.4 가 제대로 계산하지 못한다. 모델은 칸마다 칸 중심(앵커)에서 박스 네 변까지의 거리를 낸다. 그 거리로 박스 모서리를 구하고, 마지막에 격자 간격(8 · 16 · 32 픽셀, stride)을 곱해 픽셀 단위로 바꾼다.</p>
+<div class="tbl"><table class="compact fixed">
+<colgroup><col class="w12"><col class="w28"><col class="w35"><col class="w25"></colgroup>
+<thead><tr><th>연산</th><th>계산</th><th>OpenCV 4.5.4 의 결과</th><th>변환</th></tr></thead>
+<tbody>
+<tr><td><code>Mul</code></td><td>박스 <code>[1, 4, 8400]</code> × 격자 간격 <code>[1, 8400]</code></td><td>모양이 다른 두 텐서를 곱하지 못한다. 첫 추론에서 <code>Assertion failed</code> … <code>in function 'total'</code> 로 멈춘다</td><td>격자 간격 상수를 <code>[1, 4, 8400]</code> 로 늘린다</td></tr>
+<tr><td><code>Sub</code></td><td>앵커 − 거리 (상수가 앞)</td><td>멈추지 않고 거리 − 앵커를 계산한다. 박스 위치가 수백 픽셀 어긋난다</td><td>앵커 + 거리 × (−1)로 바꾼다</td></tr>
+</tbody></table></div>
+<p>그래서 내보낸 뒤 두 연산을 같은 값을 내는 다른 연산으로 바꾼다(§3-4). 2026-12-08 에 Ultralytics 8.4.228 로 내보낸 <code>yolov8n</code> · <code>yolov8s</code> · <code>yolo11s</code> 를 컨테이너와 같은 OpenCV 4.5.4 에서 확인했다. 변환하지 않은 파일은 셋 다 첫 추론에서 멈췄다. 변환한 파일은 onnxruntime 으로 원본을 실행한 결과와 검출 목록 · 점수 · 박스 좌표가 같았다.</p>
 <h2 id="lab">3. 실습</h2>
 <h3 id="s3-1">3-1. 환경 <span class="tag mac">Mac</span></h3>
 <pre><code class="lang-bash">source ~/camtools/bin/activate            # C3 에서 만든 가상환경. 없으면: python3 -m venv ~/camtools
-pip install ultralytics onnxruntime       # torch 가 함께 들어온다 (수 분)
+pip install ultralytics onnx onnxruntime  # torch 가 함께 들어온다 (수 분). onnx 는 §2-4 의 변환에 쓴다
 mkdir -p ~/yolo &amp;&amp; cd ~/yolo
 scp pi5:/tmp/test.jpg .                   # C1 의 시험 사진. 지웠으면 C1 §3-2 로 다시 찍는다</code></pre>
 <h3 id="s3-2">3-2. 첫 검출 — 명령 한 줄 <span class="tag mac">Mac</span></h3>
@@ -94,27 +103,91 @@ cv2.imwrite('test_out.jpg', r.plot())       # the photo with boxes drawn</code><
 <pre><code class="lang-bash">python3 predict.py
 #   person       0.89  x=212 y=95 w=180 h=420     ← 이런 줄이 물체 수만큼</code></pre>
 <h3 id="s3-4">3-4. ONNX 로 내보내고 모양을 확인한다 <span class="tag py">Python</span></h3>
-<p><code>~/yolo/export.py</code>:</p>
-<pre><code class="lang-python"># export.py -- export yolov8n to ONNX for OpenCV 4.5.4 and check the tensor shapes (camera guide C5)
-from ultralytics import YOLO
+<div class="callout warn"><span class="ct">§2-4 의 변환을 거친 모델이어야 YOLO 시험이 된다</span>
+<p>C6 의 노드(OpenCV 4.5.4)는 <code>export_onnx.py</code> 로 내보내고 변환까지 한 <code>.onnx</code> 만 실행한다. <code>yolo export</code> 명령이나 <code>model.export()</code> 한 줄로 만든 파일은 첫 추론에서 멈춘다.</p>
+</div>
+<p><code>~/yolo/export_onnx.py</code> 한 파일에 아래 두 블록을 차례로 저장한다. 첫 블록은 변환 함수다. 그래프에서 §2-4 의 두 연산을 찾아 바꾼다.</p>
+<pre><code class="lang-python"># export_onnx.py -- export YOLOv8 / YOLO11 to ONNX, then rewrite two head ops for OpenCV 4.5.4 DNN
+#   usage: python3 export_onnx.py yolov8n.pt [yolov8s.pt yolo11s.pt ...]
+#   output: &lt;name&gt;.onnx next to the .pt (overwritten by the converted graph), coco.names
+import sys
+
+import numpy as np
+import onnx
 import onnxruntime as ort
+from onnx import helper, numpy_helper
+from ultralytics import YOLO
 
-model = YOLO('yolov8n.pt')
-model.export(format='onnx', imgsz=640, opset=12, simplify=True, dynamic=False)   # -&gt; yolov8n.onnx
 
-sess = ort.InferenceSession('yolov8n.onnx', providers=['CPUExecutionProvider'])
-for i in sess.get_inputs():
-    print('input ', i.name, i.shape, i.type)     # images [1, 3, 640, 640] tensor(float)
-for o in sess.get_outputs():
-    print('output', o.name, o.shape, o.type)     # output0 [1, 84, 8400] tensor(float)
+def convert_for_opencv454(path):
+    """Rewrite the box-decode ops that OpenCV 4.5.4 runs wrong. Same math, other ops."""
+    m = onnx.load(path)
+    g = m.graph
+    inits = {t.name: t for t in g.initializer}
+
+    # (1) Mul(boxes [1,4,N], strides [1,N]) -- 4.5.4 cannot broadcast this and stops in forward()
+    #     with "Assertion failed ... in function 'total'". Tile strides to [1,4,N]: no broadcast needed.
+    n_mul = 0
+    for node in g.node:
+        if node.op_type != 'Mul':
+            continue
+        for name in node.input:
+            t = inits.get(name)
+            if t is None:
+                continue
+            a = numpy_helper.to_array(t)
+            if a.ndim == 2 and a.shape[0] == 1 and a.shape[1] &gt; 1:
+                tiled = np.ascontiguousarray(np.tile(a.reshape(1, 1, -1), (1, 4, 1)))   # 4 = cx, cy, w, h
+                t.CopyFrom(numpy_helper.from_array(tiled, name))
+                n_mul += 1
+
+    # (2) Sub(anchors, dist) -- constant first. 4.5.4 computes dist - anchors (sign flipped, no error).
+    #     Rewrite as Add(anchors, dist * -1).
+    g.initializer.append(numpy_helper.from_array(np.array(-1.0, np.float32), 'cv454_minus_one'))
+    nodes, n_sub = [], 0
+    for node in g.node:
+        if node.op_type == 'Sub' and node.input[0] in inits and node.input[1] not in inits:
+            const, x = node.input
+            neg = node.name + '_neg'
+            nodes.append(helper.make_node('Mul', [x, 'cv454_minus_one'], [neg + '_out'], name=neg))
+            nodes.append(helper.make_node('Add', [const, neg + '_out'], list(node.output),
+                                          name=node.name + '_as_add'))
+            n_sub += 1
+        else:
+            nodes.append(node)
+    del g.node[:]
+    g.node.extend(nodes)
+
+    # YOLOv8 / YOLO11 heads have exactly one of each. Other counts = a different head layout:
+    # stop here instead of writing a model whose boxes may be wrong.
+    if n_mul != 1 or n_sub != 1:
+        raise RuntimeError(f'{path}: expected 1 stride Mul and 1 const-first Sub, '
+                           f'found {n_mul} and {n_sub}')
+    onnx.checker.check_model(m)
+    onnx.save(m, path)
+
+</code></pre>
+<p>둘째 블록은 명령줄로 받은 모델마다 내보내기 → 변환 → 입력 · 출력 모양 출력을 하고, 마지막에 클래스 이름 파일을 만든다.</p>
+<pre><code class="lang-python">for pt in sys.argv[1:]:
+    model = YOLO(pt)
+    path = model.export(format='onnx', imgsz=640, opset=12, simplify=True, dynamic=False)
+    convert_for_opencv454(path)
+
+    sess = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
+    i, o = sess.get_inputs()[0], sess.get_outputs()[0]
+    print(f'{path}: converted for OpenCV 4.5.4 | input {i.name} {i.shape} | output {o.name} {o.shape}')
 
 # class names, one per line, in the model's output order (= column order of the 80 scores)
 with open('coco.names', 'w') as f:
     for k in range(len(model.names)):
-        f.write(model.names[k] + '\n')</code></pre>
-<pre><code class="lang-bash">python3 export.py
+        f.write(model.names[k] + '\n')
+</code></pre>
+<pre><code class="lang-bash">python3 export_onnx.py yolov8n.pt yolov8s.pt yolo11s.pt
+#   yolov8n.onnx: converted for OpenCV 4.5.4 | input images [1, 3, 640, 640] | output output0 [1, 84, 8400]
+#   (yolov8s · yolo11s 도 같은 꼴의 줄)
 wc -l coco.names        # 80
 head -3 coco.names      # person  bicycle  car</code></pre>
+<p>변환 함수가 두 연산을 하나씩 찾지 못하면 <code>RuntimeError</code> 로 멈춘다. 출력부 구조가 다른 모델이라는 뜻이다. 박스가 틀릴 수 있는 파일을 만들지 않으려고 멈춘다.</p>
 <p>출력 모양이 <code>[1, 84, 8400]</code> 이 아니면 그 값을 적어 둔다. C6 의 파서는 첫 프레임에 이 모양을 로그로 찍고, <code>[1, 84, 8400]</code>(YOLOv8 · v11)과 <code>[1, 25200, 85]</code>(YOLOv5) 두 가지를 처리한다.</p>
 <h3 id="s3-5">3-5. Python 참조 파서 — C6 의 C++ 과 같은 계산 <span class="tag py">Python</span></h3>
 <p>C++ 파서가 맞는지 확인하는 수단이다. 같은 사진에 같은 ONNX 파일을 다른 구현으로 실행해 비교한다. <code>~/yolo/parse_onnx.py</code>:</p>
@@ -170,7 +243,7 @@ rsync -av pi5:~/ros2_rpi5/ros2_ws/src/rpi5_vision/ ~/ros2_rpi5/ros2_ws/src/rpi5_
 <ul class="checklist">
   <li><label><input type="checkbox" data-key="c05-predict-ok"><span><code>yolo predict</code> 결과 그림에서 박스를 눈으로 확인했다<span class="sub">§3-2</span></span></label></li>
   <li><label><input type="checkbox" data-key="c05-reference-written"><span><code>predict.py</code> 의 클래스 · 점수 · 좌표를 노트에 적었다<span class="sub">§3-3</span></span></label></li>
-  <li><label><input type="checkbox" data-key="c05-onnx-shapes"><span><code>yolov8n.onnx</code> 의 입력 <code>[1, 3, 640, 640]</code> · 출력 <code>[1, 84, 8400]</code> 을 확인했다(다르면 그 값을 적었다)<span class="sub">§3-4</span></span></label></li>
+  <li><label><input type="checkbox" data-key="c05-onnx-shapes"><span><code>export_onnx.py</code> 출력에 <code>converted for OpenCV 4.5.4</code> 줄이 있다. <code>yolov8n.onnx</code> 의 입력 <code>[1, 3, 640, 640]</code> · 출력 <code>[1, 84, 8400]</code> 을 확인했다(다르면 그 값을 적었다)<span class="sub">§3-4</span></span></label></li>
   <li><label><input type="checkbox" data-key="c05-names-80"><span><code>coco.names</code> 가 80 줄이고 첫 줄이 <code>person</code> 이다<span class="sub">§3-4</span></span></label></li>
   <li><label><input type="checkbox" data-key="c05-parser-matches"><span><code>parse_onnx.py</code> 의 결과가 <code>predict.py</code> 와 같은 물체 · 비슷한 좌표다<span class="sub">§3-5</span></span></label></li>
   <li><label><input type="checkbox" data-key="c05-synced"><span>두 파일과 시험 사진이 Pi 의 <code>rpi5_vision/models/</code> 에 있다. <code>*.onnx</code> 는 <code>.gitignore</code> 에 넣었다<span class="sub">§3-6</span></span></label></li>
@@ -183,6 +256,7 @@ rsync -av pi5:~/ros2_rpi5/ros2_ws/src/rpi5_vision/ ~/ros2_rpi5/ros2_ws/src/rpi5_
 <thead><tr><th>증상</th><th>원인</th><th>조치</th></tr></thead>
 <tbody>
 <tr><td><code>export</code> 가 <code>onnxslim</code> 을 찾는다며 멈춘다</td><td><code>simplify=True</code> 가 쓰는 패키지가 없다</td><td><code>pip install onnxslim</code> 뒤 다시. 인터넷이 필요하다</td></tr>
+<tr><td><code>export_onnx.py</code> 가 <code>expected 1 stride Mul and 1 const-first Sub</code> 로 멈춘다</td><td>출력부 구조가 다른 모델 또는 다른 Ultralytics 판</td><td>모델 이름과 <code>pip show ultralytics</code> 의 판을 적어 둔다. 변환 없이 C6 에 넣지 않는다</td></tr>
 <tr><td>출력 모양이 <code>[1, 84, 8400]</code> 이 아니다</td><td>모델 세대나 입력 크기가 다르다</td><td>모양을 적어 둔다. <code>[1, N, 6]</code> 이면 <code>nms=True</code> 로 내보낸 것 — 이 가이드는 쓰지 않는다. 다시 내보낸다</td></tr>
 <tr><td><code>coco.names</code> 가 80 줄이 아니다</td><td>다른 모델을 내보냈다</td><td><code>yolov8n.pt</code> 로 다시</td></tr>
 <tr><td><code>parse_onnx.py</code> 결과가 <code>predict.py</code> 와 다르다</td><td>레터박스 · <code>swapRB</code> · 전치 중 하나가 빠졌다</td><td>세 줄을 2-1 · 2-2 와 대조한다. 점수만 조금 낮으면 색 순서(<code>swapRB</code>)다</td></tr>
@@ -196,6 +270,9 @@ rsync -av pi5:~/ros2_rpi5/ros2_ws/src/rpi5_vision/ ~/ros2_rpi5/ros2_ws/src/rpi5_
   <div class="ans"><p>scale = 1.0, pad_x = 0, pad_y = 140 이므로 x = 320, y = 300 − 140 = 160 이다. 폭과 높이는 scale 로만 나눈다.</p></div></details>
 <details class="quiz"><summary>3. NMS 를 생략하면 무엇이 보이는가. <code>nms_threshold</code> 를 0.9 로 올리면?</summary>
   <div class="ans"><p>한 사람 위에 이웃 칸들이 낸 박스 수십 개가 겹쳐 그려진다. 0.9 로 올리면 거의 완전히 겹치는 것만 지우므로 한 사람에 박스가 여러 개 남는다. 너무 낮추면 붙어 선 두 사람이 하나로 합쳐진다.</p></div></details>
+<details class="quiz"><summary>4. <code>model.export()</code> 만 하고 변환하지 않은 모델을 C6 노드에 넣으면 무엇이 보이는가. <code>Mul</code> 만 고치면?</summary>
+  <div class="ans"><p>로드는 되지만 첫 추론에서 <code>Assertion failed … 'total'</code> 로 멈춘다. OpenCV 4.5.4 가 박스 <code>[1, 4, 8400]</code> 와 격자 간격 <code>[1, 8400]</code> 의 곱을 처리하지 못하기 때문이다.</p>
+  <p><code>Mul</code> 만 고치면 노드는 돌아가고 클래스 이름 · 점수도 맞다. 그러나 앵커 − 거리를 거리 − 앵커로 계산하므로 박스 위치가 수백 픽셀 어긋난다. 오류가 없어서 더 알아채기 어렵다(§2-4).</p></div></details>
 <h2 id="next">다음</h2>
 <div class="callout tip"><span class="ct">여기까지 했으면</span>
 <ul>

@@ -61,7 +61,7 @@
       <h2>2. 설치와 첫 추론 <span class="tag mac">Mac</span></h2>
       <pre><code class="lang-bash">python3 -m venv ~/yolo &amp;&amp; source ~/yolo/bin/activate
 pip install --upgrade pip
-pip install ultralytics onnxruntime            # torch 가 함께 설치된다 (수백 MB)
+pip install ultralytics onnx onnxruntime       # torch 가 함께 설치된다 (수백 MB). onnx 는 08b §2-8 변환에 쓴다
 yolo version
 
 # Pi 에서 찍은 사진 한 장을 가져온다 (08 단계 rpicam-jpeg)
@@ -129,7 +129,7 @@ for r in model('drive.mp4', stream=True, conf=0.4, classes=[0]):   # person 만
         <thead><tr><th>인자</th><th>기본</th><th>뜻</th><th>OpenCV DNN 용 권장</th></tr></thead>
         <tbody>
           <tr><td><code>imgsz</code></td><td>640</td><td>입력 한 변(정사각) 또는 (h, w)</td><td>640 (속도가 더 필요하면 320·416 — 학습 해상도와 달라 정확도 하락)</td></tr>
-          <tr><td><code>opset</code></td><td>None(자동 최신)</td><td>ONNX 연산자 집합 버전</td><td><strong>12</strong> — OpenCV 4.5.4 가 지원하는 범위</td></tr>
+          <tr><td><code>opset</code></td><td>None(자동 최신)</td><td>ONNX 연산자 집합 버전</td><td><strong>12</strong> — OpenCV 4.5.4 가 지원하는 범위. 내보낸 뒤 08b §2-8 의 변환도 필요하다</td></tr>
           <tr><td><code>simplify</code></td><td>True</td><td>onnxsim 으로 그래프 단순화</td><td>True</td></tr>
           <tr><td><code>dynamic</code></td><td>False</td><td>가변 입력 크기</td><td><strong>False</strong> — 동적 shape 는 OpenCV DNN 이 제대로 읽지 못한다</td></tr>
           <tr><td><code>half</code> / <code>quantize</code></td><td>False / None</td><td>FP16·INT8</td><td>CPU 에서는 이득 없음. 끈다</td></tr>
@@ -148,6 +148,9 @@ for i in sess.get_inputs():
     print('in ', i.name, i.shape, i.type)      # in  images [1, 3, 640, 640] tensor(float)
 for o in sess.get_outputs():
     print('out', o.name, o.shape, o.type)      # out output0 [1, 84, 8400] tensor(float)</code></pre>
+      <div class="callout warn"><span class="ct">08b 노드에 넣을 파일은 변환해야 한다</span>
+        <p><code>model.export()</code> 나 <code>yolo export</code> 로만 만든 파일은 OpenCV 4.5.4 노드의 첫 추론에서 멈춘다. 출력부의 두 연산을 4.5.4 가 제대로 계산하지 못하기 때문이다(08b §2-8). 08b · C6 노드에 넣을 파일은 08b §3-1 의 <code>export_onnx.py</code> 로 만든다. 이 코드는 내보낸 뒤 두 연산을 바꾼다.</p>
+      </div>
       <p><code>[1, 84, 8400]</code> 이 아니면(예: <code>[1, 300, 6]</code>) 08b 의 파서를 그대로 쓸 수 없다. 형식이 다른 모델을 쓰기로 했다면 §4 의 표를 보고 파서를 맞춘다.</p>
       <pre><code class="lang-bash"># CLI 로도 같다
 yolo export model=yolov8n.pt format=onnx imgsz=640 opset=12 simplify=True dynamic=False
@@ -159,6 +162,7 @@ pip install netron &amp;&amp; netron yolov8n.onnx</code></pre>
         <thead><tr><th>내보내기·로드 문제</th><th>원인</th><th>조치</th></tr></thead>
         <tbody>
           <tr><td><code>onnxsim</code>/<code>onnx</code> 설치 실패</td><td>의존성 누락</td><td><code>pip install onnx onnxsim onnxruntime</code> 후 재시도. 안 되면 <code>simplify=False</code> 로 내보내고 OpenCV 에서 로드 시도</td></tr>
+          <tr><td>OpenCV 노드: <code>model loaded</code> 직후 <code>Assertion failed</code> … <code>'total'</code></td><td>변환하지 않은 모델</td><td>08b §3-1 의 <code>export_onnx.py</code> 로 다시 내보낸다 (08b §2-8)</td></tr>
           <tr><td>OpenCV <code>readNetFromONNX</code>: <code>Unsupported</code> / <code>Can't create layer</code></td><td>opset 이 너무 높거나 동적 shape</td><td><code>opset=12 dynamic=False</code> 로 재내보내기 → 그래도 실패하면 OpenCV 상향 또는 ONNX Runtime(08b 표)</td></tr>
           <tr><td>출력이 <code>[1, 300, 6]</code></td><td><code>nms=True</code> 이거나 end-to-end 모델</td><td>§4 표의 세 번째 형식으로 파서 변경, 또는 <code>nms=False</code> 재내보내기</td></tr>
           <tr><td>출력 두 번째 차원이 84 가 아님 (예: 7)</td><td>커스텀 모델: 4 + 클래스 수</td><td>파서의 <code>num_classes</code> 를 파라미터로 — 08b 노드는 <code>names_path</code> 의 줄 수로 계산한다</td></tr>
@@ -298,7 +302,8 @@ yolo detect train model=yolov8n.pt data=robot_lab.yaml epochs=50 imgsz=640 batch
 
 yolo detect val model=runs/detect/train/weights/best.pt data=robot_lab.yaml    # mAP 평가
 yolo predict model=runs/detect/train/weights/best.pt source=test.jpg
-yolo export  model=runs/detect/train/weights/best.pt format=onnx opset=12 simplify=True   # → 08b 노드에 그대로</code></pre>
+python3 export_onnx.py runs/detect/train/weights/best.pt   # 08b §3-1: 내보내기 + 변환 → best.onnx
+#   coco.names 에는 이 모델의 클래스 이름이 들어간다 → 08b 노드의 names_path 로</code></pre>
       <div class="tbl"><table class="compact">
         <thead><tr><th>항목</th><th>요점</th></tr></thead>
         <tbody>
@@ -398,8 +403,8 @@ source ~/yolo/bin/activate &amp;&amp; yolo version
 yolo predict model=yolov8n.pt source=test.jpg save=True conf=0.25
 yolo predict model=yolov8n.pt source=0 show=True classes=0            # 웹캠, person 만
 
-# 내보내기 (OpenCV DNN 용)
-yolo export model=yolov8n.pt format=onnx imgsz=640 opset=12 simplify=True dynamic=False
+# 내보내기 + OpenCV 4.5.4 변환 (08b §3-1 의 코드)
+python3 export_onnx.py yolov8n.pt
 python3 -c "import onnxruntime as o; s=o.InferenceSession('yolov8n.onnx'); print([x.shape for x in s.get_outputs()])"
 
 # 학습·평가 (Mac/Colab)
