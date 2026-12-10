@@ -258,16 +258,22 @@ def generate_launch_description():
     )
 
     # ── 검출기: 같은 /detections 를 내는 두 구현 중 하나 ─────────────────
+    #   Both nodes are named 'detector', so one 'detector:' block in robot_params.yaml
+    #   applies to whichever backend runs (08c §3-4).
+    #   model_path is passed per node: yolo reads .onnx, hailo reads .hef.
     yolo = Node(
-        package='rpi5_vision', executable='yolo_detector', name='yolo_detector',
+        package='rpi5_vision', executable='yolo_detector', name='detector',
         output='screen',
-        parameters=[PathJoinSubstitution([bringup_share, 'config', 'robot_params.yaml'])],
+        parameters=[PathJoinSubstitution([bringup_share, 'config', 'robot_params.yaml']),
+                    {'model_path': PathJoinSubstitution([
+                        FindPackageShare('rpi5_vision'), 'models', 'yolov8n.onnx'])}],
         condition=IfCondition(PythonExpression(["'", detector, "' == 'yolo'"])),
     )
     hailo = Node(
-        package='rpi5_hailo_detect', executable='hailo_detect', name='hailo_detect',
+        package='rpi5_hailo_detect', executable='hailo_detect', name='detector',
         output='screen', emulate_tty=True,
-        parameters=[PathJoinSubstitution([bringup_share, 'config', 'robot_params.yaml'])],
+        parameters=[PathJoinSubstitution([bringup_share, 'config', 'robot_params.yaml']),
+                    {'model_path': '/models/____.hef'}],   # ★ the .hef used in 08c §3-4
         condition=IfCondition(PythonExpression(["'", detector, "' == 'hailo'"])),
     )
 

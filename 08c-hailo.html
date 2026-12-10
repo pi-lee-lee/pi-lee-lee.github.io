@@ -785,19 +785,62 @@ ros2 run rpi5_vision detection_overlay          # 08a/08b 의 overlay — 수정
   -p input_size:=640 -p conf_threshold:=0.4</code></pre>
       <p>카메라 앞에 사람이 지나가면 박스가 실시간으로 따라가야 한다. 좌우가 바뀌거나 박스가 한쪽으로 몰리면 ⑥(좌표 순서·정규화)을 의심한다 — 출력 한 개를 <code>RCLCPP_INFO</code> 로 찍어서 확인한다.</p>
 
+      <h4>공통 파라미터를 <code>robot_params.yaml</code> 로 옮기기</h4>
+      <p>06 · 07 · 08 단계처럼, 이 단계에서 실행한 노드의 블록을 <code>ros2_ws/src/rpi5_bringup/config/robot_params.yaml</code> 에 더한다. 블록 이름은 <code>detector:</code> 다. 08b 의 <code>yolo_detector</code> 와 이 노드가 같은 이름으로 이 블록을 함께 쓴다.</p>
+      <pre><code class="lang-yaml"># ── Object detector (08b yolo_detector · 08c hailo_detect) ───────────────────
+#  Both backends run under the node name 'detector', so this one block is shared.
+#  model_path is NOT here: yolo reads .onnx and hailo reads .hef, so it is passed per node.
+#  class_filter is omitted: node default = empty list = all classes.
+detector:
+  ros__parameters:
+    names_path: "/ros2_ws/src/rpi5_vision/models/coco.names"
+    input_size: 640
+    conf_threshold: 0.4
+    nms_threshold: 0.5             # hailo_detect ignores this when the .hef includes NMS</code></pre>
+      <p><code>model_path</code> 는 블록에 넣지 않는다. <code>yolo_detector</code> 는 <code>.onnx</code> 를 읽고 <code>hailo_detect</code> 는 <code>.hef</code> 를 읽으므로, 이 값은 노드를 실행할 때 따로 넘긴다.</p>
+      <p><code>ros2 run</code> 으로 실행한 노드의 이름은 코드에 적힌 이름(<code>hailo_detect</code>)이다. YAML 의 키가 노드 이름과 다르면 블록은 오류 표시 없이 무시된다(07 단계의 함정 ①). 그래서 <code>-r __node:=detector</code> 로 노드 이름을 바꿔 실행한다.</p>
+      <pre><code class="lang-bash"># 컨테이너 — 터미널 2
+ros2 run rpi5_hailo_detect hailo_detect --ros-args \
+  -r __node:=detector \
+  --params-file /ros2_ws/src/rpi5_bringup/config/robot_params.yaml \
+  -p model_path:=/models/____.hef
+
+# 컨테이너 — 터미널 3
+ros2 node list | grep detector          # /detector
+ros2 param get /detector names_path     # robot_params.yaml 에 적은 경로
+ros2 param get /detector model_path     # -p 로 넘긴 .hef 경로</code></pre>
+      <p>적용 여부는 <code>names_path</code> 로 판정한다. 코드 기본값이 빈 문자열이어서, YAML 이 적용됐을 때만 경로가 나온다. <code>conf_threshold</code> 는 코드 기본값도 0.4 라서 YAML 이 적용됐는지 가릴 수 없다.</p>
+
       <h4>런치에서 백엔드 고르기 (10 단계 <code>perception.launch.py</code> 에 들어갈 조각)</h4>
-      <pre><code class="lang-python">DeclareLaunchArgument('detector', default_value='hailo', description='yolo (CPU, C++) | hailo (Hailo-8, C++)')
+      <pre><code class="lang-python">DeclareLaunchArgument('detector', default_value='none', description='none | yolo (CPU, C++) | hailo (Hailo-8, C++)')
 
 Node(package='rpi5_vision', executable='yolo_detector', name='detector', output='screen',
-     parameters=[params_file],
+     parameters=[params_file,
+                 {'model_path': PathJoinSubstitution([FindPackageShare('rpi5_vision'), 'models', 'yolov8n.onnx'])}],
      condition=IfCondition(PythonExpression(["'", LaunchConfiguration('detector'), "' == 'yolo'"]))),
 Node(package='rpi5_hailo_detect', executable='hailo_detect', name='detector', output='screen',
-     parameters=[params_file],
+     parameters=[params_file, {'model_path': '/models/____.hef'}],
      condition=IfCondition(PythonExpression(["'", LaunchConfiguration('detector'), "' == 'hailo'"]))),</code></pre>
-      <p>두 노드의 이름을 똑같이 <code>detector</code> 로 두면 <code>robot_params.yaml</code> 의 <code>detector:</code> 블록 하나가 둘 다에 적용된다 — 파라미터 이름을 같게 맞춘 이유다.</p>
+      <p>두 노드의 이름을 똑같이 <code>detector</code> 로 두면 <code>robot_params.yaml</code> 의 <code>detector:</code> 블록 하나가 두 노드의 공통 파라미터에 적용된다. 파라미터 이름을 같게 맞춘 이유가 이것이다.</p>
+      <p>모델 파일만은 형식이 달라 노드마다 <code>model_path</code> 를 따로 넘긴다.</p>
 
       <h3>3-5. 비교 실험 — 같은 장면, 두 백엔드</h3>
       <p>같은 위치에 카메라를 두고 <code>yolo_detector</code>(08b) 와 <code>hailo_detect</code> 를 <strong>번갈아</strong> 실행하고 기록한다. 동시에 실행하면 두 노드가 모두 <code>/detections</code> 로 발행해 결과가 섞인다.</p>
+      <p>두 노드 모두 같은 <code>detector:</code> 블록으로 실행한다. 그러면 <code>conf_threshold</code> · <code>nms_threshold</code> · <code>input_size</code> 가 같아져서, 남는 차이는 모델과 실행 장치뿐이다. <code>model_path</code> 는 블록에 없으므로 노드마다 <code>-p</code> 로 넘긴다.</p>
+      <pre><code class="lang-bash"># 컨테이너 — 한 번에 하나만 실행한다 (Ctrl+C 로 끄고 다음 것을 실행)
+PARAMS=/ros2_ws/src/rpi5_bringup/config/robot_params.yaml
+MODELS=$(ros2 pkg prefix rpi5_vision)/share/rpi5_vision/models
+
+# ① CPU 백엔드 (08b)
+ros2 run rpi5_vision yolo_detector --ros-args \
+  -r __node:=detector --params-file $PARAMS \
+  -p model_path:=$MODELS/yolov8n.onnx
+
+# ② Hailo 백엔드
+ros2 run rpi5_hailo_detect hailo_detect --ros-args \
+  -r __node:=detector --params-file $PARAMS \
+  -p model_path:=/models/____.hef</code></pre>
+      <p>08b 에서는 <code>conf_threshold</code> 를 넘기지 않았으므로 <code>yolo_detector</code> 가 코드 기본값 <code>conf_threshold</code> 0.25 를 썼다. 이 블록으로 실행하면 0.4 를 쓰므로, 08b 때보다 검출 개수가 줄 수 있다.</p>
       <pre><code class="lang-bash"># 컨테이너                                  # Pi 호스트 (다른 ssh)
 ros2 topic hz /detections                  top -d 1            # 노드 프로세스의 %CPU
 ros2 topic echo /detections --once         HAILO_MONITOR=1 …   # ↓ 아래 참고
@@ -869,6 +912,7 @@ hailortcli monitor                      # Pi 호스트 — 추론 프로세스�
         <li><label><input type="checkbox" data-key="hailo-cpp-example-still"><span>§3-3 표의 다섯 칸을 채웠고, 내 HailoRT 버전의 C++ 예제를 컨테이너에서 빌드해 정지 이미지 한 장으로 박스 좌표를 출력해 봤다 (ROS 없이)</span></label></li>
         <li><label><input type="checkbox" data-key="hailo-cpp-fake-backend"><span><code>rpi5_hailo_detect</code>(C++) 를 <code>find_package(HailoRT … EXACT)</code> 로 빌드했다. <code>fake_backend:=true</code> 로 <code>/detections</code> 가 카메라 FPS 로 나오고, overlay 가 중앙 박스를 그린다</span></label></li>
         <li><label><input type="checkbox" data-key="hailo-real-fps"><span>진짜 백엔드로 <code>ros2 topic hz /detections</code> 가 목표 FPS 를 보인다</span></label></li>
+        <li><label><input type="checkbox" data-key="detector-params-applied"><span><code>-r __node:=detector --params-file</code> 로 실행하면 <code>ros2 param get /detector names_path</code> 가 <code>robot_params.yaml</code> 에 적은 경로를 돌려준다</span></label></li>
         <li><label><input type="checkbox" data-key="hailo-stamp-copied"><span><code>ros2 topic echo /detections --once</code> 의 <code>header.stamp</code> 가 입력 이미지의 stamp 와 같다 (추론 시점이 아님)</span></label></li>
         <li><label><input type="checkbox" data-key="hailo-cpu-under-50"><span>추론 중 <code>htop</code> 의 CPU 사용률이 50% 미만이다</span></label></li>
         <li><label><input type="checkbox" data-key="hailo-overlay-unchanged"><span>Foxglove Image 패널의 <code>/stereo/left/annotated</code> 에서 영상 위에 검출 박스가 그려진다 — overlay 노드를 한 줄도 고치지 않았다</span></label></li>
